@@ -1,27 +1,24 @@
 import os
 import requests
-
-from core.config import (
-    AZURE_STT_ENDPOINT,
-    AZURE_STT_DEPLOYMENT,
-    AZURE_STT_API_VERSION,
-    AZURE_STT_API_KEY,
-    TRANSCRIPT_STORAGE_PATH
-)
+from core.config import AppConfig
 from utils.text_util import save_transcript
 
-def speech_to_text(audio_file: str, meeting_id: str) -> str:
+# Load config
+_cfg = AppConfig()
+_stt_cfg = _cfg.azure_stt
+
+def speech_to_text(audio_file: str, meeting_id: str, transcript_base_path: str) -> str:
     if not os.path.exists(audio_file):
         raise FileNotFoundError(f"Audio file not found: {audio_file}")
 
     url = (
-        f"{AZURE_STT_ENDPOINT}/openai/deployments/"
-        f"{AZURE_STT_DEPLOYMENT}/audio/transcriptions"
-        f"?api-version={AZURE_STT_API_VERSION}"
+        f"{_stt_cfg.endpoint}/openai/deployments/"
+        f"{_stt_cfg.deployment}/audio/transcriptions"
+        f"?api-version={_stt_cfg.api_version}"
     )
 
     headers = {
-        "Authorization": f"Bearer {AZURE_STT_API_KEY}"
+        "Authorization": f"Bearer {_stt_cfg.api_key}"
     }
 
     with open(audio_file, "rb") as f:
@@ -29,7 +26,7 @@ def speech_to_text(audio_file: str, meeting_id: str) -> str:
             "file": (os.path.basename(audio_file), f, "audio/mpeg")
         }
         data = {
-            "model": AZURE_STT_DEPLOYMENT
+            "model": _stt_cfg.deployment
         }
 
         response = requests.post(
@@ -54,6 +51,6 @@ def speech_to_text(audio_file: str, meeting_id: str) -> str:
     transcript_path = save_transcript(
         meeting_id=meeting_id,
         text=text,
-        base_path=TRANSCRIPT_STORAGE_PATH
+        base_path=transcript_base_path
     )
     return transcript_path

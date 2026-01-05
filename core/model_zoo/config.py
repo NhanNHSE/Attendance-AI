@@ -2,7 +2,6 @@
 import os
 from dotenv import load_dotenv
 
-
 class AzureSTTConfig:
     def __init__(self):
         self.endpoint = os.getenv("AZURE_STT_OPENAI_ENDPOINT")
@@ -26,7 +25,6 @@ class AzureSTTConfig:
                 "Missing Azure STT env vars: " + ", ".join(missing)
             )
 
-
 class AzureGPT4OConfig:
     def __init__(self):
         self.endpoint = os.getenv("AZURE_OPENAI_ENDPOINT")
@@ -48,7 +46,6 @@ class AzureGPT4OConfig:
             raise EnvironmentError(
                 "Missing Azure GPT-4o env vars: " + ", ".join(missing)
             )
-
 
 class AppConfig:
     def __init__(self):

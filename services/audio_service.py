@@ -1,14 +1,14 @@
 import threading
 import wave
 import pyaudio
-
+import os
 from utils.audio_util import ensure_dir, get_audio_paths, convert_wav_to_mp3
-from core.config import (
-    AUDIO_SAMPLE_RATE,
-    AUDIO_CHANNELS,
-    AUDIO_CHUNK_SIZE,
-    AUDIO_STORAGE_PATH
-)
+
+AUDIO_SAMPLE_RATE=16000
+AUDIO_CHANNELS=1
+AUDIO_CHUNK_SIZE=1024
+AUDIO_STORAGE_PATH="data/audio"
+
 FORMAT = pyaudio.paInt16
 
 _audio_sessions = {}  # meeting_id -> control flag cho audio queue
