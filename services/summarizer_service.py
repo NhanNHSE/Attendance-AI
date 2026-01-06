@@ -1,44 +1,20 @@
 from pathlib import Path
-from datetime import datetime
 from openai import AzureOpenAI
-from core.config import AppConfig
+from core.config import settings
 from utils.text_util import load_text, save_transcript, load_json
 
-PROMPT_PATH = "core/prompt/summary.json"
-
-_cfg = AppConfig()
-_llm_cfg = _cfg.azure_gpt4o
+PROMPT_PATH = "core/model_zoo/prompts/summary.json"
+PROMPT_PATH = "/workspace/icare_ai_edge/core/model_zoo/prompts/summary.json"
 _summary_prompt = load_json(PROMPT_PATH)
 
 def _get_client() -> AzureOpenAI:
     return AzureOpenAI(
-        api_key=_llm_cfg.api_key,
-        azure_endpoint=_llm_cfg.endpoint,
-        api_version=_llm_cfg.api_version,
+        api_key=settings.AZURE_OPENAI_API_KEY,
+        azure_endpoint=settings.AZURE_OPENAI_ENDPOINT,
+        api_version=settings.AZURE_OPENAI_API_VERSION,
     )
 
-# def _debug_prompt(tag: str, system_prompt: str, user_prompt: str):
-#     debug_dir = Path("debug")
-#     debug_dir.mkdir(exist_ok=True)
-
-#     ts = datetime.now().strftime("%Y%m%d_%H%M%S")
-#     file_path = debug_dir / f"{tag}_{ts}.txt"
-
-#     content = f"""
-# ===== SYSTEM PROMPT =====
-# {system_prompt}
-
-# ===== USER PROMPT =====
-# {user_prompt}
-# """.strip()
-
-#     file_path.write_text(content, encoding="utf-8")
-
-def clean_transcript(
-    input_txt: str,
-    meeting_id: str,
-    transcript_base_path: str
-) -> str:
+def clean_transcript(input_txt: str, meeting_id: str, transcript_base_path: str) -> str:
     raw_text = load_text(input_txt)
     if not raw_text:
         raise ValueError("Transcript is empty")
@@ -50,15 +26,9 @@ def clean_transcript(
         "Xuất ra TOÀN BỘ văn bản đã sửa."
     )
 
-    # _debug_prompt(
-    #     tag="fix_transcript",
-    #     system_prompt=system_prompt,
-    #     user_prompt=raw_text
-    # )
-
     client = _get_client()
     response = client.chat.completions.create(
-        model=_llm_cfg.deployment,
+        model=settings.AZURE_GPT4O_DEPLOYMENT,
         messages=[
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": raw_text}
@@ -75,11 +45,7 @@ def clean_transcript(
         base_path=transcript_base_path
     )
 
-def summarize_meeting(
-    input_txt: str,
-    meeting_id: str,
-    summary_base_path: str
-) -> str:
+def summarize_meeting(input_txt: str, meeting_id: str, summary_base_path: str) -> str:
     text = load_text(input_txt)
     if not text:
         raise ValueError("Input text is empty")
@@ -98,15 +64,9 @@ VĂN BẢN:
 {text}
 """.strip()
 
-    # _debug_prompt(
-    #     tag="summarize_meeting",
-    #     system_prompt="Bạn là hệ thống tạo biên bản họp.",
-    #     user_prompt=prompt
-    # )
-
     client = _get_client()
     response = client.chat.completions.create(
-        model=_llm_cfg.deployment,
+        model=settings.AZURE_GPT4O_DEPLOYMENT,
         messages=[
             {"role": "system", "content": "Bạn là hệ thống tạo biên bản họp."},
             {"role": "user", "content": prompt},
@@ -117,8 +77,4 @@ VĂN BẢN:
 
     summary = response.choices[0].message.content.strip()
 
-    return save_transcript(
-        meeting_id=meeting_id,
-        text=summary,
-        base_path=summary_base_path
-    )
+    return save_transcript(meeting_id=meeting_id, text=summary, base_path=summary_base_path)
