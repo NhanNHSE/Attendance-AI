@@ -2,8 +2,9 @@ import os
 import requests
 from core.config import settings
 from utils.text_util import save_transcript
+from utils.log_util import save_response
 
-def speech_to_text(audio_file: str, meeting_id: str, transcript_base_path: str) -> str:
+def speech_to_text(audio_file: str, transcript_name: str, transcript_base_path: str) -> str:
     if not os.path.exists(audio_file):
         raise FileNotFoundError(f"Audio file not found: {audio_file}")
 
@@ -18,7 +19,9 @@ def speech_to_text(audio_file: str, meeting_id: str, transcript_base_path: str) 
         f"?api-version={api_version}"
     )
 
-    headers = {"Authorization": f"Bearer {api_key}"}
+    headers = {
+        "Authorization": f"Bearer {api_key}"
+    }
 
     with open(audio_file, "rb") as f:
         files = {
@@ -36,6 +39,19 @@ def speech_to_text(audio_file: str, meeting_id: str, transcript_base_path: str) 
             timeout=300
         )
 
+    try:
+        save_response(
+            task="stt",
+            meeting_id=transcript_name,
+            response={
+                "status_code": response.status_code,
+                "headers": dict(response.headers),
+                "body": response.json() if response.content else None,
+            },
+        )
+    except Exception as e:
+        print(f"[WARN] Failed to save STT response log: {e}")
+
     if response.status_code != 200:
         raise RuntimeError(
             f"Azure STT failed ({response.status_code}): {response.text}"
@@ -47,9 +63,8 @@ def speech_to_text(audio_file: str, meeting_id: str, transcript_base_path: str) 
     if not text:
         raise RuntimeError("Azure STT returned empty text")
 
-    transcript_path = save_transcript(
-        meeting_id=meeting_id,
+    return save_transcript(
+        meeting_id=transcript_name,
         text=text,
         base_path=transcript_base_path
     )
-    return transcript_path

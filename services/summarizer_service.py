@@ -78,7 +78,7 @@ VĂN BẢN:
         max_tokens=4096,
     )
 
-    save_response(task="summay", meeting_id=meeting_id, response=response.model_dump())
+    save_response(task="summary", meeting_id=meeting_id, response=response.model_dump())
 
     summary = response.choices[0].message.content.strip()
 
