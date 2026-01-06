@@ -2,6 +2,7 @@ from pathlib import Path
 from openai import AzureOpenAI
 from core.config import settings
 from utils.text_util import load_text, save_transcript, load_json
+from utils.log_util import save_response
 
 PROMPT_PATH = "core/model_zoo/prompts/summary.json"
 PROMPT_PATH = "/workspace/icare_ai_edge/core/model_zoo/prompts/summary.json"
@@ -36,6 +37,8 @@ def clean_transcript(input_txt: str, meeting_id: str, transcript_base_path: str)
         temperature=0.1,
         max_tokens=8192
     )
+
+    save_response(task="clean", meeting_id=meeting_id, response=response.model_dump())
 
     fixed_text = response.choices[0].message.content.strip()
 
@@ -74,6 +77,8 @@ VĂN BẢN:
         temperature=0.2,
         max_tokens=4096,
     )
+
+    save_response(task="summay", meeting_id=meeting_id, response=response.model_dump())
 
     summary = response.choices[0].message.content.strip()
 
