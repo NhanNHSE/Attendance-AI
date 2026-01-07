@@ -38,7 +38,7 @@ def speech_to_text(audio_file: str, transcript_name: str, transcript_base_path: 
             data=data,
             timeout=300
         )
-
+    #save response log
     try:
         save_response(
             task="stt",

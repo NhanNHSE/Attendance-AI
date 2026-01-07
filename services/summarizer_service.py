@@ -38,7 +38,7 @@ def clean_transcript(input_txt: str, meeting_id: str, transcript_base_path: str)
         max_tokens=8192
     )
 
-    save_response(task="clean", meeting_id=meeting_id, response=response.model_dump())
+    save_response(task="clean_text", meeting_id=meeting_id, response=response.model_dump())
 
     fixed_text = response.choices[0].message.content.strip()
 
