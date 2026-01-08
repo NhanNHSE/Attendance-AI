@@ -1,5 +1,5 @@
 import os
-from typing import Optional, List 
+from typing import Optional, List, Tuple 
 from qdrant_client import AsyncQdrantClient, models
 from logger import logger
 from dotenv import load_dotenv
@@ -16,7 +16,7 @@ qdrant_client = AsyncQdrantClient(
     timeout=20.0
 )
 
-async def search_qdrant(embedding: List[float], threshold = 0.5) -> Optional[str]:
+async def search_qdrant(embedding: List[float], threshold = 0.5) -> Tuple[Optional[str], float]:
     try:
         hits = await qdrant_client.search(
             collection_name=COLLECTION_NAME,
@@ -28,11 +28,11 @@ async def search_qdrant(embedding: List[float], threshold = 0.5) -> Optional[str
         )
 
         if hits:
-            return str(hits[0].id)
-        return None
+            return str(hits[0].id), float(hits[0].score)
+        return None, 0.0
     except Exception as e:
         logger.info(f"Failed to searching in Qdrant: {e}")
-        return None
+        return None, 0.0
     
 async def upsert_vector(
     point_id: str,

@@ -25,5 +25,4 @@ RUN pip install --no-cache-dir --upgrade pip && \
 
 COPY . .
 
-# AI Edge thường chạy main.py để xử lý stream
 CMD ["python", "main.py"]

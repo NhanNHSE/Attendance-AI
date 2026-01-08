@@ -26,6 +26,7 @@ class StreamPublisher:
                 maxlen=self.max_len,
                 approximate=True
             )
+            # logger.info("Add payload detection to stream {}".format(self.stream_name))
         except Exception as e:
             logger.error(f"Redis Stream Error: {e}")
 

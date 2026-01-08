@@ -26,9 +26,11 @@ class CameraManager:
             self.worker_instances[camera_id].is_running = False
             
             try:
-                await asyncio.wait_for(self.workers[camera_id], timeout=5.0)
-            except asyncio.TimeoutError:
-                self.workers[camera_id].cancel()
+                task = self.workers[camera_id]
+                await asyncio.wait_for(task, timeout=2.0)
+            except (asyncio.TimeoutError, asyncio.CancelledError):
+                logger.warning(f"⚠️ Task Cam {camera_id} không tự thoát, tiến hành Cancel cưỡng bức.")
+                task.cancel()
             
             del self.workers[camera_id]
             del self.worker_instances[camera_id]
