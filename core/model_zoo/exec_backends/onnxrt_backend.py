@@ -1,16 +1,48 @@
 from typing import List
 import cv2
 import numpy as np
-import onnxruntime
+import onnxruntime as ort
 
 from core.model_zoo.exec_backends.base import BaseArcFace, BaseFaceGenderAge, BaseMaskDetection, BaseDetectorInfer
 from logger import logger
 
+def get_onnx_providers():
+    available = ort.get_available_providers()
+    logger.info(f"ONNX Runtime available providers: {available}")
 
+    providers = []
+
+    # TensorRT
+    if "TensorrtExecutionProvider" in available:
+        logger.info("⚡ Using TensorRTExecutionProvider (Jetson best)")
+        providers.append("TensorrtExecutionProvider")
+
+    # CUDA
+    if "CUDAExecutionProvider" in available:
+        try:
+            # test cuda device count
+            import pycuda.driver as cuda
+            cuda.init()
+            if cuda.Device.count() > 0:
+                logger.info("CUDA device available, enabling CUDAExecutionProvider")
+                providers.append("CUDAExecutionProvider")
+            else:
+                logger.warning("⚠️ CUDA detected but no GPU device usable")
+        except Exception as e:
+            logger.warning(f"⚠️ CUDA check failed, skip CUDAExecutionProvider: {e}")
+
+    # CPU FALLBACK
+    providers.append("CPUExecutionProvider")
+
+    return providers
+
+def create_session(model_path: str) -> ort.InferenceSession:
+    providers = get_onnx_providers()
+    return ort.InferenceSession(model_path, providers=providers)
 
 class Arcface(BaseArcFace):
     def __init__(self, rec_name='./models/onnx/arcface_r100_v1/arcface_r100_v1.onnx', input_mean = 0., input_std = 1., swapRB=True, **kwargs):
-        self.rec_model = onnxruntime.InferenceSession(rec_name)
+        self.rec_model = create_session(rec_name)
         self.input_mean =input_mean
         self.input_std = input_std
         self.swapRB = swapRB
@@ -116,7 +148,7 @@ class Arcface(BaseArcFace):
 class FaceGenderage(BaseFaceGenderAge):
 
     def __init__(self, rec_name='./models/onnx/genderage_v1/genderage_v1.onnx', outputs=None, **kwargs):
-        self.rec_model = onnxruntime.InferenceSession(rec_name)
+        self.rec_model = create_session(rec_name)
         self.input = self.rec_model.get_inputs()[0]
         if outputs is None:
             outputs = [e.name for e in self.rec_model.get_outputs()]
@@ -157,7 +189,7 @@ class FaceGenderage(BaseFaceGenderAge):
 class MaskDetection(BaseMaskDetection):
 
     def __init__(self, rec_name='./models/onnx/genderage_v1/genderage_v1.onnx', outputs=None, **kwargs):
-        self.rec_model = onnxruntime.InferenceSession(rec_name)
+        self.rec_model = create_session(rec_name)
         self.input = self.rec_model.get_inputs()[0]
         if outputs is None:
             outputs = [e.name for e in self.rec_model.get_outputs()]
@@ -190,7 +222,7 @@ class MaskDetection(BaseMaskDetection):
 
 class DetectorInfer(BaseDetectorInfer):
     def __init__(self, model: str ='./models/onnx/centerface/centerface.onnx', output_order=None, **kwargs) -> None:
-        self.rec_model = onnxruntime.InferenceSession(model)
+        self.rec_model = ort.InferenceSession(model)
         logger.info('Detector started')
         self.input = self.rec_model.get_inputs()[0]
         self.input_dtype = self.input.type
