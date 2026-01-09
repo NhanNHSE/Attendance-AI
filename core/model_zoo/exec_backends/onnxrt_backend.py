@@ -222,7 +222,7 @@ class MaskDetection(BaseMaskDetection):
 
 class DetectorInfer(BaseDetectorInfer):
     def __init__(self, model: str ='./models/onnx/centerface/centerface.onnx', output_order=None, **kwargs) -> None:
-        self.rec_model = ort.InferenceSession(model)
+        self.rec_model = create_session(model)
         logger.info('Detector started')
         self.input = self.rec_model.get_inputs()[0]
         self.input_dtype = self.input.type
