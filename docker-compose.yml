@@ -13,6 +13,11 @@ services:
       - .:/app
       - ./models:/app/models
     depends_on: [qdrant]
+    # devices:
+    #   - "/dev/snd:/dev/snd"
+    
+    # privileged: true 
+    
     # deploy: # Mở nếu có GPU
     #   resources:
     #     reservations:

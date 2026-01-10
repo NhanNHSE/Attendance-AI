@@ -18,11 +18,18 @@ async def start_control_worker():
                 data = json.loads(message['data'])
                 action = data.get("action")
                 cam_id = data.get("camera_id")
+                meeting_id = data.get("meeting_id")
                 url = data.get("url")
 
                 if action == "START":
-                    await camera_manager.start_camera(cam_id, url)
+                    if cam_id and url:
+                        await camera_manager.start_camera(cam_id, url)
+                    if meeting_id:
+                        await camera_manager.start_audio(meeting_id)
                 elif action == "STOP":
-                    await camera_manager.stop_camera(cam_id)
+                    if cam_id:
+                        await camera_manager.stop_camera(cam_id)
+                    if meeting_id:
+                        await camera_manager.stop_audio(meeting_id)
             except Exception as e:
                 logger.error(f"❌ Control Command Error: {e}")
