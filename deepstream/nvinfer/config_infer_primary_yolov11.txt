@@ -1,0 +1,73 @@
+# DeepStream nvinfer Configuration for YOLOv11n-face
+# =======================================================
+# Platform: Jetson AGX Xavier / JetPack 5.1.3
+# Model: yolov11n-face (face detection)
+# 
+# Reference: https://github.com/marcoslucianops/DeepStream-Yolo
+
+[property]
+# GPU device ID
+gpu-id=0
+
+# TensorRT engine file (will be generated on first run if not exists)
+model-engine-file=../../models/trt-engines/yolov11n-face/yolov11n-face.engine
+
+# ONNX model file (used to generate engine if engine doesn't exist)
+onnx-file=../../models/onnx/yolov11n-face/yolov11n-face.onnx
+
+# Labels file
+labelfile-path=labels.txt
+
+# Batch size (number of streams to process together)
+batch-size=1
+
+# Network input dimensions
+infer-dims=3;640;640
+
+# Network mode: 0=FP32, 1=INT8, 2=FP16
+network-mode=2
+
+# Inference interval (process every N frames)
+interval=0
+
+# Number of classes
+num-detected-classes=1
+
+# Confidence threshold
+pre-cluster-threshold=0.5
+
+# NMS threshold
+cluster-mode=2
+topk=100
+nms-iou-threshold=0.45
+
+# Model color format: 0=RGB, 1=BGR, 2=GRAY
+model-color-format=0
+
+# Maintain aspect ratio when scaling
+maintain-aspect-ratio=1
+
+# Symmetric padding
+symmetric-padding=1
+
+# Scaling filter: 0=Nearest, 1=Bilinear
+scaling-filter=1
+
+# Custom library for YOLOv11 output parsing
+# NOTE: This needs to be built from DeepStream-Yolo repository
+custom-lib-path=nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so
+parse-bbox-func-name=NvDsInferParseYolo
+
+# Output layer names (adjust based on actual model output)
+output-blob-names=output0
+
+# Process mode: 0=Primary, 1=Secondary
+process-mode=0
+
+# Unique component ID
+gie-unique-id=1
+
+[class-attrs-all]
+pre-cluster-threshold=0.5
+eps=0.2
+group-threshold=1

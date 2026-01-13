@@ -1,0 +1,69 @@
+# --- Core API Framework ---
+fastapi>=0.100.0
+uvicorn[standard]>=0.20.0
+python-multipart  
+email-validator   
+
+# --- Settings & Validation ---
+pydantic>=2.4.0
+pydantic-settings>=2.0.0
+
+# --- Database & ORM ---
+sqlalchemy>=2.0.0
+#alembic>=1.12.0
+alembic
+asyncpg>=0.28.0        
+psycopg2-binary>=2.9.0 
+# databases>=0.8.0     
+
+# --- Authentication & Security ---
+python-jose[cryptography]
+passlib[bcrypt]
+bcrypt==4.0.1
+cryptography>=41.0.0
+
+# --- Background Tasks ---
+# QUAN TRỌNG: Celery 5.4+ yêu cầu Python 3.9+. 
+# Với Python 3.8, bản an toàn nhất là dòng 5.3.x
+celery<5.4.0
+redis>=5.0.0
+
+# --- Data Science & AI (Phiên bản cho Python 3.8) ---
+# QUAN TRỌNG: NumPy 2.0 không hỗ trợ Py3.8 -> Dùng bản 1.24.4 (bản cuối cùng hỗ trợ 3.8)
+numpy==1.24.4
+
+# QUAN TRỌNG: Pandas 2.1+ không hỗ trợ Py3.8 -> Dùng bản 2.0.3
+pandas==2.0.3
+
+# Excel driver cho Pandas
+openpyxl
+
+# AI Core
+# Scikit-image mới bỏ support 3.8 -> Dùng bản cũ
+scikit-image<=0.21.0
+
+# ONNX Runtime
+onnx>=1.14.0
+
+# OpenCV
+#opencv-python-headless>=4.8.0 
+opencv-python
+
+# Numba (Hỗ trợ Py3.8 tới bản 0.58)
+numba<=0.58.1
+
+# --- Vector DB & Storage ---
+qdrant-client>=1.7.0
+minio>=7.2.0
+
+# --- Utilities ---
+requests
+aiohttp
+aiofiles
+tqdm
+python-dateutil
+unidecode
+colorlog
+tenacity
+python-socketio
+exifread

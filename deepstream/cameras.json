@@ -1,0 +1,26 @@
+{
+    "cameras": [
+        {
+            "id": 1,
+            "name": "Camera Phòng họp 1",
+            "rtsp_url": "rtsp://admin:password@192.168.1.10:554/stream1",
+            "meeting_id": 1,
+            "is_active": true
+        },
+        {
+            "id": 2,
+            "name": "Camera Sảnh chính",
+            "rtsp_url": "rtsp://admin:password@192.168.1.11:554/stream1",
+            "meeting_id": 1,
+            "is_active": true
+        },
+        {
+            "id": 3,
+            "name": "Camera Cổng vào",
+            "rtsp_url": "rtsp://admin:password@192.168.1.12:554/stream1",
+            "meeting_id": 1,
+            "is_active": true
+        }
+    ],
+    "_comment": "Fallback camera config when API is not available. Update RTSP URLs according to your cameras."
+}

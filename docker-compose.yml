@@ -1,0 +1,657 @@
+# # version: '3.8'
+
+# services:
+#   # Service cho PostgreSQL Database
+#   db:
+#     image: postgres:15-alpine
+#     container_name: attendance_db
+#     volumes:
+#       - postgres_data:/var/lib/postgresql/data/
+#     environment:
+#       - POSTGRES_USER=${POSTGRES_USER}
+#       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+#       - POSTGRES_DB=${POSTGRES_DB}
+#     ports:
+#       - "5432:5432"
+#     networks:
+#       - attendance_network
+#     restart: unless-stopped
+
+#     healthcheck:
+#       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+#       interval: 10s
+#       timeout: 5s
+#       retries: 5
+
+#   redis:
+#     image: redis:7-alpine
+#     container_name: attendance_redis
+#     networks:
+#       - attendance_network
+#     restart: unless-stopped
+
+#     healthcheck:
+#       test: ["CMD", "redis-cli", "ping"]
+#       interval: 10s
+#       timeout: 5s
+#       retries: 3
+
+#   minio:
+#     image: minio/minio:latest
+#     container_name: attendance_minio
+#     command: server /data --console-address ":9001"
+#     environment:
+#       - MINIO_ROOT_USER=${MINIO_ACCESS_KEY}
+#       - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY}
+#     volumes:
+#       - minio_data:/data
+#     ports:
+#       - "9000:9000"
+#       - "9001:9001"
+#     networks:
+#       - attendance_network
+#     restart: unless-stopped
+#     healthcheck:
+#       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+#       interval: 30s
+#       timeout: 20s
+#       retries: 3
+
+#   qdrant:
+#     image: qdrant/qdrant:latest
+#     container_name: attendance_qdrant
+#     restart: unless-stopped
+#     ports:
+#       - "6333:6333"
+#       - "6334:6334"
+#     volumes:
+#       - qdrant_data:/qdrant/storage
+#     networks:
+#     - attendance_network
+#     healthcheck:
+#       test: ["CMD-SHELL", "bash -c '</dev/tcp/localhost/6333'"] # Check port open
+#       interval: 10s
+#       timeout: 5s
+#       retries: 5
+
+#   web:
+#     build: .
+#     container_name: attendance_web
+#     volumes:
+#       - .:/app
+#     environment:
+#       - POSTGRES_SERVER=db
+#       - MINIO_SERVER=minio:9000
+#       - REDIS_SERVER=redis
+#       - QDRANT_HOST=qdrant
+#       - QDRANT_PORT=6333
+#       - RUN_MIGRATIONS=true
+#     ports:
+#       - "8000:8000"
+#     env_file:
+#       - ./.env
+#     depends_on:
+#       db:
+#         condition: service_healthy
+#       redis:
+#         condition: service_healthy
+#       minio:
+#         condition: service_healthy
+#       qdrant: 
+#         condition: service_started
+#     networks:
+#       - attendance_network
+#     restart: unless-stopped
+
+#   # Service cho Celery Worker
+#   worker:
+#     build: .
+#     container_name: attendance_worker
+#     # Lưu ý: Trên Linux/Docker nên bỏ '-P solo' để chạy đa tiến trình (tốt hơn cho Production)
+#     # Tuy nhiên vì chạy AI model nặng RAM, ta giới hạn concurrency (-c 2) để tránh OOM
+#     command: celery -A tasks.celery_app worker --loglevel=info -c 2
+#     volumes:
+#       - .:/app
+#     env_file:
+#       - ./.env
+#     environment:
+#       - QDRANT_HOST=qdrant
+#       - QDRANT_PORT=6333
+#     depends_on:
+#       db:
+#         condition: service_healthy
+#       redis:
+#         condition: service_healthy
+#       qdrant:
+#         condition: service_started
+#     networks:
+#       - attendance_network
+#     restart: unless-stopped
+
+# volumes:
+#   postgres_data:
+#   minio_data:
+#   qdrant_data:
+
+# networks:
+#   attendance_network:
+#     driver: bridge
+
+#broken env version, DO NOT RUN
+# services:
+#   db:
+#     image: postgres:15-alpine
+#     container_name: attendance_db
+#     volumes:
+#       - postgres_data:/var/lib/postgresql/data/
+#     environment:
+#       POSTGRES_USER: ${POSTGRES_USER}
+#       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+#       POSTGRES_DB: ${POSTGRES_DB}
+#     ports:
+#       - "5432:5432"
+#     networks:
+#       - attendance_network
+#     healthcheck:
+#       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+#       interval: 10s
+#       timeout: 5s
+#       retries: 5
+#     restart: unless-stopped
+
+#   redis:
+#     image: redis:7-alpine
+#     container_name: attendance_redis
+#     networks:
+#       - attendance_network
+#     healthcheck:
+#       test: ["CMD", "redis-cli", "ping"]
+#       interval: 10s
+#       timeout: 5s
+#       retries: 3
+#     restart: unless-stopped
+
+#   minio:
+#     image: minio/minio:latest
+#     container_name: attendance_minio
+#     command: server /data --console-address ":9001"
+#     environment:
+#       MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+#       MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+#     volumes:
+#       - minio_data:/data
+#     ports:
+#       - "9000:9000"
+#       - "9001:9001"
+#     networks:
+#       - attendance_network
+#     healthcheck:
+#       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+#       interval: 30s
+#       timeout: 20s
+#       retries: 3
+#     restart: unless-stopped
+
+#   qdrant:
+#     image: qdrant/qdrant:latest
+#     container_name: attendance_qdrant
+#     ports:
+#       - "6333:6333"
+#       - "6334:6334"
+#     volumes:
+#       - qdrant_data:/qdrant/storage
+#     networks:
+#       - attendance_network
+#     restart: unless-stopped
+
+#   # 🔥 MIGRATION – run once
+#   migrate:
+#     build: .
+#     container_name: attendance_migrate
+#     command: alembic upgrade head
+#     env_file:
+#       - ./.env
+#     environment:
+#       POSTGRES_SERVER: db
+#     depends_on:
+#       db:
+#         condition: service_healthy
+#     networks:
+#       - attendance_network
+#     restart: "no"
+
+#   web:
+#     build: .
+#     container_name: attendance_web
+#     privileged: true
+#     runtime: nvidia
+#     ports:
+#       - "8000:8000"
+#     env_file:
+#       - ./.env
+#     environment:
+#       POSTGRES_SERVER: db
+#       MINIO_SERVER: minio:9000
+#       REDIS_SERVER: redis
+#       QDRANT_HOST: qdrant
+#       QDRANT_PORT: 6333
+#       NVIDIA_VISIBLE_DEVICES: all
+#       NVIDIA_DRIVER_CAPABILITIES: compute,utility
+#       DISPLAY: ${DISPLAY}
+#       QT_X11_NO_MITSHM: "1"
+#     volumes:
+#       - .:/app
+#       - /tmp/argus_socket:/tmp/argus_socket
+#       - /tmp/.X11-unix:/tmp/.X11-unix:rw
+#     devices:
+#       - /dev/nvhost-gpu
+#       - /dev/nvhost-ctrl
+#       - /dev/nvhost-prof-gpu
+#       - /dev/nvhost-as-gpu
+#       - /dev/nvmap
+#     depends_on:
+#       migrate:
+#         condition: service_completed_successfully
+#     networks:
+#       - attendance_network
+#     restart: unless-stopped
+
+#   worker:
+#     build: .
+#     container_name: attendance_worker
+#     privileged: true
+#     runtime: nvidia
+#     command: celery -A tasks.celery_app worker --loglevel=info -c 2
+#     env_file:
+#       - ./.env
+#     environment:
+#       QDRANT_HOST: qdrant
+#       QDRANT_PORT: 6333
+#       NVIDIA_VISIBLE_DEVICES: all
+#       NVIDIA_DRIVER_CAPABILITIES: compute,utility
+#       DISPLAY: ${DISPLAY}
+#       QT_X11_NO_MITSHM: "1"
+#     volumes:
+#       - .:/app
+#       - /tmp/argus_socket:/tmp/argus_socket
+#       - /tmp/.X11-unix:/tmp/.X11-unix:rw
+#     devices:
+#       - /dev/nvhost-gpu
+#       - /dev/nvhost-ctrl
+#       - /dev/nvhost-prof-gpu
+#       - /dev/nvhost-as-gpu
+#       - /dev/nvmap
+#     depends_on:
+#       migrate:
+#         condition: service_completed_successfully
+#     networks:
+#       - attendance_network
+#     restart: unless-stopped
+
+# volumes:
+#   postgres_data:
+#   minio_data:
+#   qdrant_data:
+
+# networks:
+#   attendance_network:
+#     driver: bridge
+
+services:
+  db:
+    image: postgres:15-alpine
+    container_name: attendance_db
+    volumes:
+      - postgres_data:/var/lib/postgresql/data/
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+    ports:
+      - "5432:5432"
+    networks:
+      - attendance_network
+    healthcheck:
+      test: [ "CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: attendance_redis
+    networks:
+      - attendance_network
+    healthcheck:
+      test: [ "CMD", "redis-cli", "ping" ]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  minio:
+    image: minio/minio:latest
+    container_name: attendance_minio
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: ${MINIO_ACCESS_KEY}
+      MINIO_ROOT_PASSWORD: ${MINIO_SECRET_KEY}
+    volumes:
+      - minio_data:/data
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    networks:
+      - attendance_network
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://localhost:9000/minio/health/live" ]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+    restart: unless-stopped
+
+  qdrant:
+    image: qdrant/qdrant:latest
+    container_name: attendance_qdrant
+    ports:
+      - "6333:6333"
+      - "6334:6334"
+    volumes:
+      - qdrant_data:/qdrant/storage
+    networks:
+      - attendance_network
+    restart: unless-stopped
+
+  web:
+    build: .
+    container_name: attendance_web
+    privileged: true
+    runtime: nvidia
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./.env
+    environment:
+      POSTGRES_SERVER: db
+      MINIO_SERVER: minio:9000
+      REDIS_SERVER: redis
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      DISPLAY: ${DISPLAY}
+      QT_X11_NO_MITSHM: "1"
+    volumes:
+      - .:/app
+      - /tmp/argus_socket:/tmp/argus_socket
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    devices:
+      - /dev/nvhost-gpu
+      - /dev/nvhost-ctrl
+      - /dev/nvhost-prof-gpu
+      - /dev/nvhost-as-gpu
+      - /dev/nvmap
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+    networks:
+      - attendance_network
+    restart: unless-stopped
+
+  worker:
+    build: .
+    container_name: attendance_worker
+    privileged: true
+    runtime: nvidia
+    command: celery -A tasks.celery_app worker --pool=solo -c 1
+    env_file:
+      - ./.env
+    environment:
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      DISPLAY: ${DISPLAY}
+      QT_X11_NO_MITSHM: "1"
+    volumes:
+      - .:/app
+      - /tmp/argus_socket:/tmp/argus_socket
+      - /tmp/.X11-unix:/tmp/.X11-unix:rw
+    devices:
+      - /dev/nvhost-gpu
+      - /dev/nvhost-ctrl
+      - /dev/nvhost-prof-gpu
+      - /dev/nvhost-as-gpu
+      - /dev/nvmap
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - attendance_network
+    restart: unless-stopped
+
+  # ============================================
+  # DeepStream Multi-Camera Stream Manager
+  # ============================================
+  # Original stream_manager.py - decode only, no nvinfer
+  deepstream:
+    build:
+      context: .
+      dockerfile: deepstream/Dockerfile.deepstream
+    container_name: attendance_deepstream
+    privileged: true
+    runtime: nvidia
+    environment:
+      # Redis Configuration
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_QUEUE_KEY: icare:frames
+      # API (for fetching cameras)
+      API_BASE_URL: http://web:8000
+      # Stream Processing
+      FRAME_INTERVAL: 5
+      JPEG_QUALITY: 85
+      MAX_QUEUE_SIZE: 100
+      # Video Configuration
+      STREAM_WIDTH: 1280
+      STREAM_HEIGHT: 720
+      RTSP_LATENCY: 200
+      DROP_FRAMES: "true"
+      # Publishers
+      NUM_PUBLISHERS: 2
+      # NVIDIA
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+    volumes:
+      - ./deepstream:/app
+      - ./models:/app/models
+    devices:
+      - /dev/nvhost-gpu
+      - /dev/nvhost-ctrl
+      - /dev/nvhost-prof-gpu
+      - /dev/nvhost-as-gpu
+      - /dev/nvmap
+      - /dev/nvhost-vic
+      - /dev/nvhost-nvdec
+      - /dev/nvhost-nvenc
+    depends_on:
+      - redis
+      - web
+    networks:
+      - attendance_network
+    restart: unless-stopped
+    profiles:
+      - decode-only # Use this profile for decode-only mode
+
+  # ============================================
+  # DeepStream with nvinfer (YOLOv11n-face)
+  # ============================================
+  # Sử dụng stream_manager_nvinfer.py với face detection trong pipeline
+  deepstream_nvinfer:
+    build:
+      context: .
+      dockerfile: deepstream/Dockerfile.deepstream
+    container_name: attendance_deepstream_nvinfer
+    privileged: true
+    runtime: nvidia
+    command: python3 /app/deepstream/stream_manager_nvinfer.py
+    environment:
+      # Redis Configuration
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_QUEUE_KEY: icare:frames
+      # API (for dynamic camera loading)
+      API_BASE_URL: http://web:8000
+      # Stream Processing
+      FRAME_INTERVAL: 1 # Every frame since detection is in pipeline
+      JPEG_QUALITY: 95
+      MAX_QUEUE_SIZE: 200
+      # Video Configuration
+      STREAM_WIDTH: 1280
+      STREAM_HEIGHT: 720
+      RTSP_LATENCY: 200
+      DROP_FRAMES: "true"
+      # Publishers
+      NUM_PUBLISHERS: 4
+      # NVIDIA
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: all
+      # Logging
+      LOG_LEVEL: INFO
+    volumes:
+      - .:/app
+      - ./models:/app/models
+    devices:
+      - /dev/nvhost-gpu
+      - /dev/nvhost-ctrl
+      - /dev/nvhost-prof-gpu
+      - /dev/nvhost-as-gpu
+      - /dev/nvmap
+      - /dev/nvhost-vic
+      - /dev/nvhost-nvdec
+      - /dev/nvhost-nvenc
+    depends_on:
+      - redis
+      - web
+    networks:
+      - attendance_network
+    restart: unless-stopped
+
+  # ============================================
+  # AI Consumer - Full Pipeline (decode-only mode)
+  # ============================================
+  ai_consumer:
+    build:
+      context: .
+      dockerfile: deepstream/Dockerfile.deepstream
+    container_name: attendance_ai_consumer
+    privileged: true
+    runtime: nvidia
+    command: python3 /app/deepstream/redis_consumer.py
+    env_file:
+      - ./.env
+    environment:
+      # Redis Configuration
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_QUEUE_KEY: icare:frames
+      # Database
+      POSTGRES_SERVER: db
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      # MinIO
+      MINIO_SERVER: minio:9000
+      # AI Configuration
+      INFERENCE_BACKEND: trt # trt hoặc onnx
+      RECOGNITION_THRESHOLD: 0.5
+      CHECKIN_COOLDOWN: 60.0 # seconds between same person check-in
+      UPLOAD_EVIDENCE: "true"
+      # NVIDIA
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      # Logging
+      LOG_LEVEL: INFO
+    volumes:
+      - .:/app
+      - ./models:/app/models
+    devices:
+      - /dev/nvhost-gpu
+      - /dev/nvhost-ctrl
+      - /dev/nvhost-prof-gpu
+      - /dev/nvhost-as-gpu
+      - /dev/nvmap
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    networks:
+      - attendance_network
+    restart: unless-stopped
+    profiles:
+      - decode-only # Use with deepstream (decode-only mode)
+
+  # ============================================
+  # AI Consumer - nvinfer mode (recognition only)
+  # ============================================
+  # Nhận faces đã được detect từ deepstream_nvinfer
+  ai_consumer_nvinfer:
+    build:
+      context: .
+      dockerfile: deepstream/Dockerfile.deepstream
+    container_name: attendance_ai_consumer_nvinfer
+    privileged: true
+    runtime: nvidia
+    command: python3 /app/deepstream/redis_consumer_nvinfer.py
+    env_file:
+      - ./.env
+    environment:
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_QUEUE_KEY: icare:frames
+      POSTGRES_SERVER: db
+      QDRANT_HOST: qdrant
+      QDRANT_PORT: 6333
+      MINIO_SERVER: minio:9000
+      INFERENCE_BACKEND: trt
+      RECOGNITION_THRESHOLD: 0.5
+      CHECKIN_COOLDOWN: 60.0
+      NVIDIA_VISIBLE_DEVICES: all
+      NVIDIA_DRIVER_CAPABILITIES: compute,utility
+      LOG_LEVEL: INFO
+    volumes:
+      - .:/app
+      - ./models:/app/models
+    devices:
+      - /dev/nvhost-gpu
+      - /dev/nvhost-ctrl
+      - /dev/nvhost-prof-gpu
+      - /dev/nvhost-as-gpu
+      - /dev/nvmap
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+    networks:
+      - attendance_network
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  minio_data:
+  qdrant_data:
+
+
+networks:
+  attendance_network:
+    driver: bridge

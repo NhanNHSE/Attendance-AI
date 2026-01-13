@@ -1,0 +1,9 @@
+docker compose exec web alembic revision --autogenerate -m "first_db"
+docker compose exec web alembic upgrade head
+docker compose exec web python3 "init_data.py"
+
+docker exec -it attendance_minio /bin/sh
+mc alias set myminio http://localhost:9000 $MINIO_ACCESS_KEY $MINIO_SECRET_KEY
+mc anonymous set download myminio/delegate-images
+
+docker exec -it attendance_db psql -U icare_user -d attendance_db -c "CREATE EXTENSION IF NOT EXISTS unaccent;"

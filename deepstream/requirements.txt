@@ -1,0 +1,40 @@
+# DeepStream + AI Consumer Dependencies
+# For Jetson AGX Xavier with JetPack 5.1.3
+
+# Redis client
+redis>=4.0.0
+
+# Image processing
+numpy>=1.20.0
+opencv-python-headless>=4.5.0
+
+# HTTP client
+requests>=2.25.0
+aiohttp>=3.8.0
+
+# Database (async)
+asyncpg>=0.27.0
+SQLAlchemy>=2.0.0
+psycopg2-binary>=2.9.0
+
+# Qdrant vector database
+qdrant-client>=1.7.0
+
+# MinIO object storage
+minio>=7.1.0
+
+# Environment
+python-dotenv>=1.0.0
+
+# Pydantic for config
+pydantic>=2.0.0
+pydantic-settings>=2.0.0
+
+# Socket.IO client (optional, for notifications)
+python-socketio>=5.0.0
+
+# Utilities
+tenacity>=8.0.0
+
+# Note: onnxruntime-gpu và tensorrt đã được cài sẵn trong base image
+# hoặc cần install riêng cho aarch64
