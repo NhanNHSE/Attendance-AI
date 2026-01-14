@@ -103,7 +103,9 @@ async def start_registration_worker():
 
     try:
         await r.xgroup_create(STREAM_NAME, GROUP_NAME, id="0", mkstream=True)
-    except: pass
+    except redis.exceptions.ResponseError:
+        # Consumer group already exists, ignore
+        pass
 
     logger.info("👷 Registration Worker is ready to process new delegates...")
 

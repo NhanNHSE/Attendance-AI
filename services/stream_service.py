@@ -43,7 +43,7 @@ class CameraWorker:
         self.cooldown = 15 # sent same people after 15s
         self.skip_frames = 5
 
-    def add_sucscriber(self) -> asyncio.Queue:
+    def add_subscriber(self) -> asyncio.Queue:
         queue = asyncio.Queue(maxsize=5)
         self.subscribers.add(queue)
         return queue
@@ -169,7 +169,7 @@ async def get_video_stream(camera_id: int):
         logger.error("No active worker for cam {}".format(camera_id))
         return
     
-    queue = worker.add_sucscriber()
+    queue = worker.add_subscriber()
 
     try:
         while True:

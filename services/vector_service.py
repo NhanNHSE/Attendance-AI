@@ -16,6 +16,15 @@ qdrant_client = AsyncQdrantClient(
     timeout=20.0
 )
 
+from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type
+from qdrant_client.http.exceptions import UnexpectedResponse
+
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=5),
+    retry=retry_if_exception_type((ConnectionError, TimeoutError, UnexpectedResponse)),
+    reraise=True
+)
 async def search_qdrant(embedding: List[float], threshold = 0.5) -> Tuple[Optional[str], float]:
     try:
         hits = await qdrant_client.search(
@@ -31,9 +40,15 @@ async def search_qdrant(embedding: List[float], threshold = 0.5) -> Tuple[Option
             return str(hits[0].id), float(hits[0].score)
         return None, 0.0
     except Exception as e:
-        logger.info(f"Failed to searching in Qdrant: {e}")
+        logger.warning(f"Failed to search in Qdrant: {e}")
         return None, 0.0
     
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=5),
+    retry=retry_if_exception_type((ConnectionError, TimeoutError, UnexpectedResponse)),
+    reraise=True
+)
 async def upsert_vector(
     point_id: str,
     vector: List[float],
@@ -55,6 +70,12 @@ async def upsert_vector(
         logger.error(f"Qdrant Upsert Error: {e}")
         raise e
     
+@retry(
+    stop=stop_after_attempt(3),
+    wait=wait_exponential(multiplier=1, min=1, max=5),
+    retry=retry_if_exception_type((ConnectionError, TimeoutError, UnexpectedResponse)),
+    reraise=True
+)
 async def delete_vector(point_id: str):
     try:
         await qdrant_client.delete(
