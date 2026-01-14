@@ -19,7 +19,7 @@ onnx-file=../../models/onnx/yolov11n-face/yolov11n-face.onnx
 labelfile-path=labels.txt
 
 # Batch size (number of streams to process together)
-batch-size=1
+batch-size=4
 
 # Network input dimensions
 infer-dims=3;640;640

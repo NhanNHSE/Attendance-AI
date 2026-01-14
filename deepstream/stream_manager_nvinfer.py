@@ -507,25 +507,73 @@ class DeepStreamNvinferPipeline:
         nvvidconv = self._create_element("nvvidconv", "convertor")
         self.pipeline.add(nvvidconv)
         
-        # Create OSD (for visualization, optional)
+        # Create OSD (for visualization)
         nvosd = self._create_element("nvdsosd", "onscreendisplay")
         nvosd.set_property("process-mode", 0)  # CPU mode
-        nvosd.set_property("display-text", 0)  # No text
+        nvosd.set_property("display-text", 1)  # Show text labels
         self.pipeline.add(nvosd)
         
-        # Create fakesink (we only need probe data)
-        sink = self._create_element("fakesink", "fakesink")
-        sink.set_property("sync", 0)
-        sink.set_property("async", 0)
-        self.pipeline.add(sink)
+        # Create tee to split stream (RTSP output + queue for processing)
+        tee = self._create_element("tee", "tee")
+        self.pipeline.add(tee)
         
-        # Link elements
+        # RTSP Output branch: nvvidconv → nvv4l2h264enc → rtph264pay → udpsink
+        nvvidconv_rtsp = self._create_element("nvvidconv", "convertor-rtsp")
+        self.pipeline.add(nvvidconv_rtsp)
+        
+        # Video encoder
+        encoder = self._create_element("nvv4l2h264enc", "encoder")
+        encoder.set_property("bitrate", 4000000)  # 4 Mbps
+        encoder.set_property("preset-level", 1)  # UltraFast
+        encoder.set_property("insert-sps-pps", True)
+        encoder.set_property("iframeinterval", 30)
+        self.pipeline.add(encoder)
+        
+        # RTP payloader
+        rtppay = self._create_element("rtph264pay", "rtppay")
+        rtppay.set_property("config-interval", 1)
+        self.pipeline.add(rtppay)
+        
+        # UDP sink for RTSP server
+        udpsink = self._create_element("udpsink", "udpsink")
+        udpsink.set_property("host", "127.0.0.1")
+        udpsink.set_property("port", 5400)
+        udpsink.set_property("sync", False)
+        udpsink.set_property("async", False)
+        self.pipeline.add(udpsink)
+        
+        # Processing branch: queue → fakesink (for probe only)
+        queue = self._create_element("queue", "queue-process")
+        queue.set_property("max-size-buffers", 1)
+        queue.set_property("leaky", 2)  # Leak downstream
+        self.pipeline.add(queue)
+        
+        fakesink = self._create_element("fakesink", "fakesink")
+        fakesink.set_property("sync", 0)
+        fakesink.set_property("async", 0)
+        self.pipeline.add(fakesink)
+        
+        # Link elements: streammux → pgie → nvvidconv → nvosd → tee
         streammux.link(pgie)
         pgie.link(nvvidconv)
         nvvidconv.link(nvosd)
-        nvosd.link(sink)
+        nvosd.link(tee)
         
-        # Add probe to OSD sink pad
+        # Link tee to RTSP branch
+        tee_rtsp_pad = tee.get_request_pad("src_0")
+        rtsp_queue_pad = nvvidconv_rtsp.get_static_pad("sink")
+        tee_rtsp_pad.link(rtsp_queue_pad)
+        nvvidconv_rtsp.link(encoder)
+        encoder.link(rtppay)
+        rtppay.link(udpsink)
+        
+        # Link tee to processing branch
+        tee_process_pad = tee.get_request_pad("src_1")
+        queue_sink_pad = queue.get_static_pad("sink")
+        tee_process_pad.link(queue_sink_pad)
+        queue.link(fakesink)
+        
+        # Add probe to OSD sink pad (before tee)
         osd_sink_pad = nvosd.get_static_pad("sink")
         if osd_sink_pad:
             osd_sink_pad.add_probe(
@@ -534,7 +582,7 @@ class DeepStreamNvinferPipeline:
                 {"camera_manager": self.camera_manager}
             )
         
-        logger.info("✅ Pipeline built successfully")
+        logger.info("✅ Pipeline built with RTSP output on port 5400")
     
     def _create_source_bin(self, index: int, camera: CameraConfig) -> Optional[Gst.Bin]:
         """Create a source bin for an RTSP camera"""

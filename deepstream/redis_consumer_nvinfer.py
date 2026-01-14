@@ -163,17 +163,11 @@ class CheckinService:
         face_bytes: bytes
     ) -> Optional[str]:
         """
-        Search Qdrant and perform check-in.
-        Returns delegate name if successful.
+        Search Qdrant for face matching.
+        DEMO MODE: Only search Qdrant, no database operations.
+        Returns qdrant_uuid if found.
         """
         from services.vector_service import search_qdrant
-        from db.session import AsyncSessionLocal
-        from db.models.delegate_model import Delegate
-        from db.models.meeting_model import MeetingAttendee
-        from db.models.attendance_log_model import AttendanceLog
-        from sqlalchemy import select, and_, exists
-        from sqlalchemy.orm import selectinload
-        from sqlalchemy.sql import func
         
         # Search Qdrant - returns Tuple[Optional[str], float]
         qdrant_uuid, similarity_score = await search_qdrant(embedding, threshold=RECOGNITION_THRESHOLD)
@@ -185,54 +179,9 @@ class CheckinService:
         if self._check_cooldown(qdrant_uuid, meeting_id):
             return None  # Within cooldown, skip
         
-        # Database operations
-        async with AsyncSessionLocal() as db:
-            # Find delegate
-            stmt = select(Delegate).options(
-                selectinload(Delegate.department)
-            ).where(Delegate.qdrant_id == qdrant_uuid)
-            delegate = (await db.execute(stmt)).scalar_one_or_none()
-            
-            if not delegate:
-                return None
-            
-            # Check if invited
-            invite_stmt = select(exists().where(
-                and_(
-                    MeetingAttendee.meeting_id == meeting_id,
-                    MeetingAttendee.delegate_id == delegate.id
-                )
-            ))
-            is_invited = (await db.execute(invite_stmt)).scalar()
-            
-            if not is_invited:
-                return None
-            
-            # Check already checked in
-            checkin_stmt = select(exists().where(
-                and_(
-                    AttendanceLog.meeting_id == meeting_id,
-                    AttendanceLog.delegate_id == delegate.id
-                )
-            ))
-            already_checked = (await db.execute(checkin_stmt)).scalar()
-            
-            if already_checked:
-                return None
-            
-            # Create attendance log
-            new_log = AttendanceLog(
-                meeting_id=meeting_id,
-                delegate_id=delegate.id,
-                camera_id=camera_id,
-                check_in_time=func.now(),
-                confidence_score=confidence
-            )
-            db.add(new_log)
-            await db.commit()
-            
-            dept_name = delegate.department.name if delegate.department else ""
-            return f"{delegate.full_name} ({dept_name})"
+        # DEMO MODE: Just return the qdrant_uuid with score
+        # In production, this would query DB for delegate info and create attendance log
+        return f"ID:{qdrant_uuid} (score:{similarity_score:.2f})"
 
 
 # ============================================
