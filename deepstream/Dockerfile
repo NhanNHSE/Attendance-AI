@@ -9,7 +9,8 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
     LANG=C.UTF-8 \
-    LC_ALL=C.UTF-8
+    LC_ALL=C.UTF-8 \
+    CUDA_VER=11.4
 
 WORKDIR /app
 
@@ -23,10 +24,20 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgstreamer1.0-dev \
     libgstreamer-plugins-base1.0-dev \
     libopencv-dev \
+    git \
     && rm -rf /var/lib/apt/lists/*
 
 # Upgrade pip
 RUN pip3 install --upgrade pip setuptools wheel
+
+# Build DeepStream-Yolo custom parser
+RUN git clone https://github.com/marcoslucianops/DeepStream-Yolo.git /tmp/DeepStream-Yolo && \
+    cd /tmp/DeepStream-Yolo && \
+    CUDA_VER=11.4 make -C nvdsinfer_custom_impl_Yolo && \
+    mkdir -p /app/deepstream/nvinfer/nvdsinfer_custom_impl_Yolo && \
+    cp nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so \
+    /app/deepstream/nvinfer/nvdsinfer_custom_impl_Yolo/ && \
+    rm -rf /tmp/DeepStream-Yolo
 
 # Python packages for DeepStream
 COPY deepstream/requirements.txt /tmp/ds_requirements.txt

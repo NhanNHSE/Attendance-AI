@@ -101,8 +101,10 @@ services:
       - ./models:/app/models
       - ./deepstream/cameras.json:/app/deepstream/cameras.json
       - /tmp/argus_socket:/tmp/argus_socket
-    command: python3 /app/deepstream/stream_manager_nvinfer.py
-    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    command: sleep infinity
+    # Chạy thủ công: docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.py
     depends_on:
       - rtsp-server
       - redis
@@ -124,8 +126,10 @@ services:
       - INFERENCE_BACKEND=trt
     volumes:
       - ./models:/app/models
-    command: python3 /app/deepstream/redis_consumer_nvinfer.py
-    restart: unless-stopped
+    stdin_open: true
+    tty: true
+    command: sleep infinity
+    # Chạy thủ công: docker exec -it icare_ai_consumer python3 /app/deepstream/redis_consumer_nvinfer.py
     depends_on:
       - deepstream
       - qdrant
