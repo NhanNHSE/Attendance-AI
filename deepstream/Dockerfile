@@ -31,8 +31,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN pip3 install --upgrade pip setuptools wheel
 
 # Build DeepStream-Yolo custom parser
+# Need to set proper include paths for TensorRT
 RUN git clone https://github.com/marcoslucianops/DeepStream-Yolo.git /tmp/DeepStream-Yolo && \
     cd /tmp/DeepStream-Yolo && \
+    export CPLUS_INCLUDE_PATH=/usr/include/aarch64-linux-gnu:/usr/local/cuda-11.4/include:$CPLUS_INCLUDE_PATH && \
     CUDA_VER=11.4 make -C nvdsinfer_custom_impl_Yolo && \
     mkdir -p /app/deepstream/nvinfer/nvdsinfer_custom_impl_Yolo && \
     cp nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so \
