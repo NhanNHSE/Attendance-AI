@@ -100,6 +100,7 @@ services:
     volumes:
       - ./models:/app/models
       - ./deepstream/cameras.json:/app/deepstream/cameras.json
+      - ./deepstream/nvinfer/nvdsinfer_custom_impl_Yolo:/app/deepstream/nvinfer/nvdsinfer_custom_impl_Yolo
       - /tmp/argus_socket:/tmp/argus_socket
     stdin_open: true
     tty: true
