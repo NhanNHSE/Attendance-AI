@@ -13,3 +13,5 @@ __pycache__/
 !.vscode/extensions.json
 
 qdrant_data/*
+
+onnxruntime_gpu-1.15.1-cp38-cp38-linux_aarch64.whl

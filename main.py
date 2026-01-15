@@ -3,6 +3,7 @@ import asyncio
 from fastapi import FastAPI
 from contextlib import asynccontextmanager
 import httpx
+from core.clients import init_infrastructure, HTTP_CLIENT, redis_client
 from services.registration_worker import start_registration_worker
 from services.control_worker import start_control_worker
 from services.camera_manager import camera_manager
@@ -13,25 +14,41 @@ from logger import logger
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("🚀 AI Edge System Initializing...")
-
+    await init_infrastructure()
     try:
-        async with httpx.AsyncClient(timeout=10) as client:
-            response = await client.get(f"{settings.BACKEND_URL}/cameras/active")
-            if response.status_code == 200:
-                active_cameras = response.json()
-                for cam in active_cameras:
-                    await camera_manager.start_camera(cam['id'], cam['url'])
+        response = await HTTP_CLIENT.get("{}/cameras/active".format(settings.BACKEND_URL.rstrip("/")))
+        if response.status_code == 200:
+            data = response.json()
+            meeting_id = data.get("meeting_id")
+            cameras = data.get("cameras", [])
+
+            for cam in cameras:
+                await camera_manager.start_camera(cam['id'], cam['url'])
+
+            if meeting_id:
+                await camera_manager.start_audio(meeting_id)
     except Exception as e:
         logger.error(f"⚠️ Could not sync active cameras on startup: {e}")
 
     reg_task = asyncio.create_task(start_registration_worker())
     control_task = asyncio.create_task(start_control_worker())
 
+    logger.info("📡 Background Workers are now online.")
+
     yield
 
     logger.info("🛑 Shutting down AI Edge...")
     reg_task.cancel()
     control_task.cancel()
+
+    for cam_id in list(camera_manager.workers.keys()):
+        await camera_manager.stop_camera(cam_id)
+
+    await redis_client.close()
+    await HTTP_CLIENT.aclose()
+    logger.info("🔌 All connections closed. AI Edge is offline.")
+
+    
 
 app = FastAPI(title="iCare AI Edge Engine", lifespan=lifespan)
 
