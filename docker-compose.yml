@@ -19,6 +19,8 @@ services:
   redis:
     image: redis:alpine
     container_name: icare_redis
+    networks:
+      - icare_network
     ports:
       - "6379:6379"
     volumes:
@@ -33,20 +35,33 @@ services:
   qdrant:
     image: qdrant/qdrant:latest
     container_name: icare_qdrant
+    networks:
+      - icare_network
     ports:
       - "6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
     restart: unless-stopped
 
+  # ===========================================
+  # FastAPI Main App (Optional)
+  # ===========================================
+
   ai_engine:
     build: .
+    container_name: icare_ai_engine
+    networks:
+      - icare_network
     env_file: .env
-    ports: ["8001:8001"] 
+    ports:
+      - "8001:8001"
     volumes:
       - .:/app
       - ./models:/app/models
-    depends_on: [qdrant]
+    depends_on:
+      - qdrant
+      - redis
+    restart: unless-stopped
 
   # ===========================================
   # DeepStream Pipeline Services
@@ -58,7 +73,10 @@ services:
       dockerfile: deepstream/Dockerfile
     container_name: icare_rtsp_server
     runtime: nvidia
-    network_mode: host
+    networks:
+      - icare_network
+    ports:
+      - "8554:8554"
     volumes:
       - ./models:/app/models
     command: python3 /app/deepstream/rtsp_server.py
@@ -70,13 +88,14 @@ services:
   deepstream:
     build:
       context: .
-      dockerfile: deepstream/Dockerfile.deepstream
+      dockerfile: deepstream/Dockerfile
     container_name: icare_deepstream
     runtime: nvidia
     privileged: true
-    network_mode: host
+    networks:
+      - icare_network
     environment:
-      - REDIS_HOST=127.0.0.1
+      - REDIS_HOST=redis
       - REDIS_PORT=6379
     volumes:
       - ./models:/app/models
@@ -91,14 +110,15 @@ services:
   ai-consumer:
     build:
       context: .
-      dockerfile: deepstream/Dockerfile.deepstream
+      dockerfile: deepstream/Dockerfile
     container_name: icare_ai_consumer
     runtime: nvidia
-    network_mode: host
+    networks:
+      - icare_network
     environment:
-      - REDIS_HOST=127.0.0.1
+      - REDIS_HOST=redis
       - REDIS_PORT=6379
-      - QDRANT_URL=http://127.0.0.1:6333
+      - QDRANT_URL=http://qdrant:6333
       - RECOGNITION_THRESHOLD=0.5
       - CHECKIN_COOLDOWN=60.0
       - INFERENCE_BACKEND=trt
@@ -109,6 +129,10 @@ services:
     depends_on:
       - deepstream
       - qdrant
+
+networks:
+  icare_network:
+    driver: bridge
 
 volumes:
   redis_data:
