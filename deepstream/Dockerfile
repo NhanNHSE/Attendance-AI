@@ -23,21 +23,16 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgstreamer1.0-dev \
     libgstreamer-plugins-base1.0-dev \
     libopencv-dev \
-    libpq-dev \
     && rm -rf /var/lib/apt/lists/*
 
 # Upgrade pip
 RUN pip3 install --upgrade pip setuptools wheel
 
-# Install ONNX Runtime GPU for aarch64 (if available)
-# Note: Pre-built wheel should be copied or downloaded
-# RUN pip3 install onnxruntime-gpu
-
 # Python packages for DeepStream
 COPY deepstream/requirements.txt /tmp/ds_requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/ds_requirements.txt
 
-# Python packages for AI Consumer (shared with main app)
+# Python packages for AI Consumer
 COPY requirements.txt /tmp/app_requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/app_requirements.txt || true
 
@@ -47,10 +42,5 @@ COPY . /app/
 # Create models directory structure
 RUN mkdir -p /app/models/onnx /app/models/trt-engines
 
-# Health check
-HEALTHCHECK --interval=30s --timeout=10s --start-period=30s --retries=3 \
-    CMD python3 -c "import redis; r=redis.Redis(host='redis', port=6379); r.ping()" || exit 1
-
-# Default: run stream manager
-# Override with docker-compose command for redis_consumer
-CMD ["python3", "/app/deepstream/stream_manager.py"]
+# Default command (override in docker-compose)
+CMD ["python3", "/app/deepstream/stream_manager_nvinfer.py"]
