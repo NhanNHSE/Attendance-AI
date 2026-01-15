@@ -14,7 +14,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
-# System dependencies + TensorRT dev for NvInfer.h
+# System dependencies + TensorRT + CUDA dev headers
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3-pip \
     python3-dev \
@@ -25,6 +25,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgstreamer-plugins-base1.0-dev \
     libopencv-dev \
     libnvinfer-dev \
+    cuda-cudart-dev-11-4 \
     git \
     && rm -rf /var/lib/apt/lists/*
 
