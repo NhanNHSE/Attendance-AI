@@ -559,11 +559,19 @@ class DeepStreamNvinferPipeline:
         nvvidconv.link(nvosd)
         nvosd.link(tee)
         
-        # Link tee to RTSP branch
+        # Link tee to RTSP branch with caps filter
         tee_rtsp_pad = tee.get_request_pad("src_0")
         rtsp_queue_pad = nvvidconv_rtsp.get_static_pad("sink")
         tee_rtsp_pad.link(rtsp_queue_pad)
-        nvvidconv_rtsp.link(encoder)
+        
+        # Add caps filter for I420 format (required by nvv4l2h264enc)
+        caps_filter = self._create_element("capsfilter", "caps-filter-rtsp")
+        caps = Gst.Caps.from_string("video/x-raw(memory:NVMM), format=I420")
+        caps_filter.set_property("caps", caps)
+        self.pipeline.add(caps_filter)
+        
+        nvvidconv_rtsp.link(caps_filter)
+        caps_filter.link(encoder)
         encoder.link(rtppay)
         rtppay.link(udpsink)
         
