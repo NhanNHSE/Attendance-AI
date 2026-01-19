@@ -513,84 +513,29 @@ class DeepStreamNvinferPipeline:
         nvosd.set_property("display-text", 1)  # Show text labels
         self.pipeline.add(nvosd)
         
-        # Create tee to split stream (RTSP output + queue for processing)
-        tee = self._create_element("tee", "tee")
-        self.pipeline.add(tee)
-        
-        # RTSP Output branch: nvvidconv → nvv4l2h264enc → rtph264pay → udpsink
-        nvvidconv_rtsp = self._create_element("nvvidconv", "convertor-rtsp")
-        self.pipeline.add(nvvidconv_rtsp)
-        
-        # Video encoder
-        encoder = self._create_element("nvv4l2h264enc", "encoder")
-        encoder.set_property("bitrate", 4000000)  # 4 Mbps
-        encoder.set_property("preset-level", 1)  # UltraFast
-        encoder.set_property("insert-sps-pps", True)
-        encoder.set_property("iframeinterval", 30)
-        self.pipeline.add(encoder)
-        
-        # RTP payloader
-        rtppay = self._create_element("rtph264pay", "rtppay")
-        rtppay.set_property("config-interval", 1)
-        self.pipeline.add(rtppay)
-        
-        # UDP sink for RTSP server
-        udpsink = self._create_element("udpsink", "udpsink")
-        udpsink.set_property("host", "127.0.0.1")
-        udpsink.set_property("port", 5400)
-        udpsink.set_property("sync", False)
-        udpsink.set_property("async", False)
-        self.pipeline.add(udpsink)
-        
-        # Processing branch: queue → fakesink (for probe only)
-        queue = self._create_element("queue", "queue-process")
-        queue.set_property("max-size-buffers", 1)
-        queue.set_property("leaky", 2)  # Leak downstream
-        self.pipeline.add(queue)
-        
+        # Simple fakesink for detection only (no RTSP output for now)
         fakesink = self._create_element("fakesink", "fakesink")
         fakesink.set_property("sync", 0)
         fakesink.set_property("async", 0)
         self.pipeline.add(fakesink)
         
-        # Link elements: streammux → pgie → nvvidconv → nvosd → tee
+        # Simple pipeline: streammux → pgie → nvvidconv → nvosd → fakesink
+        # (No RTSP output for now - testing detection only)
         streammux.link(pgie)
         pgie.link(nvvidconv)
         nvvidconv.link(nvosd)
-        nvosd.link(tee)
+        nvosd.link(fakesink)
         
-        # Link tee to RTSP branch with caps filter
-        tee_rtsp_pad = tee.get_request_pad("src_0")
-        rtsp_queue_pad = nvvidconv_rtsp.get_static_pad("sink")
-        tee_rtsp_pad.link(rtsp_queue_pad)
-        
-        # Add caps filter for I420 format (required by nvv4l2h264enc)
-        caps_filter = self._create_element("capsfilter", "caps-filter-rtsp")
-        caps = Gst.Caps.from_string("video/x-raw(memory:NVMM), format=I420")
-        caps_filter.set_property("caps", caps)
-        self.pipeline.add(caps_filter)
-        
-        nvvidconv_rtsp.link(caps_filter)
-        caps_filter.link(encoder)
-        encoder.link(rtppay)
-        rtppay.link(udpsink)
-        
-        # Link tee to processing branch
-        tee_process_pad = tee.get_request_pad("src_1")
-        queue_sink_pad = queue.get_static_pad("sink")
-        tee_process_pad.link(queue_sink_pad)
-        queue.link(fakesink)
-        
-        # Add probe to OSD sink pad (before tee)
-        osd_sink_pad = nvosd.get_static_pad("sink")
-        if osd_sink_pad:
-            osd_sink_pad.add_probe(
+        # Add probe to nvinfer src pad (after detection, before OSD)
+        pgie_src_pad = pgie.get_static_pad("src")
+        if pgie_src_pad:
+            pgie_src_pad.add_probe(
                 Gst.PadProbeType.BUFFER,
                 osd_sink_pad_buffer_probe,
                 {"camera_manager": self.camera_manager}
             )
         
-        logger.info("✅ Pipeline built with RTSP output on port 5400")
+        logger.info("✅ Pipeline built (detection only, no RTSP output)")
     
     def _create_source_bin(self, index: int, camera: CameraConfig) -> Optional[Gst.Bin]:
         """Create a source bin for an RTSP camera"""
