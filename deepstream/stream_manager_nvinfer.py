@@ -235,11 +235,16 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
     l_frame = batch_meta.frame_meta_list
     camera_manager = u_data.get('camera_manager')
     
+    frame_count = 0
+    total_objects = 0
+    
     while l_frame is not None:
         try:
             frame_meta = pyds.NvDsFrameMeta.cast(l_frame.data)
         except StopIteration:
             break
+        
+        frame_count += 1
         
         # Get source ID (camera index)
         source_id = frame_meta.source_id
@@ -255,6 +260,10 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
         # Get frame dimensions
         frame_width = frame_meta.source_frame_width
         frame_height = frame_meta.source_frame_height
+        
+        # Count objects in this frame
+        num_objects = frame_meta.num_obj_meta
+        total_objects += num_objects
         
         # Iterate through detected objects
         l_obj = frame_meta.obj_meta_list
@@ -302,6 +311,11 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
             l_frame = l_frame.next
         except StopIteration:
             break
+    
+    # Log every 30 frames for debug
+    import random
+    if random.random() < 0.03:  # ~3% of frames
+        logger.info(f"📊 Probe: frames={frame_count}, objects={total_objects}, queue={detection_queue.qsize()}")
     
     return Gst.PadProbeReturn.OK
 
