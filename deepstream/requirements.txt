@@ -36,5 +36,5 @@ python-socketio>=5.0.0
 # Utilities
 tenacity>=8.0.0
 
-# Note: onnxruntime-gpu và tensorrt đã được cài sẵn trong base image
-# hoặc cần install riêng cho aarch64
+# ONNX Runtime for inference
+onnxruntime>=1.15.0
