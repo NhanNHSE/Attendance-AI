@@ -1,67 +1,27 @@
 # DeepStream nvinfer Configuration for YOLOv11n-face
-# =======================================================
-# Platform: Jetson AGX Xavier / JetPack 5.1.3 / DeepStream 6.3
-# Model: yolov11n-face (face detection)
-#
-# Reference: https://github.com/marcoslucianops/DeepStream-Yolo
+# Reference: https://github.com/NhanNHSE/DeepStream-YOLOv11
 
 [property]
-# GPU device ID
 gpu-id=0
-
-# TensorRT engine file
-model-engine-file=../../models/trt-engines/yolov11n-face/yolov11n-face.engine
-
-# ONNX model file (used to generate engine if engine doesn't exist)
-onnx-file=../../models/onnx/yolov11n-face/yolov11n-face.onnx
-
-# Labels file
-labelfile-path=labels.txt
-
-# Batch size (number of streams)
-batch-size=1
-
-# Network input dimensions
-infer-dims=3;640;640
-
-# Network mode: 0=FP32, 1=INT8, 2=FP16
-network-mode=2
-
-# Inference interval (0 = every frame)
-interval=0
-
-# Number of classes
-num-detected-classes=1
-
-# Model color format: 0=RGB, 1=BGR
+net-scale-factor=0.0039215697906911373
 model-color-format=0
-
-# Maintain aspect ratio
-maintain-aspect-ratio=1
-
-# Symmetric padding
-symmetric-padding=1
-
-# Scaling filter: 0=Nearest, 1=Bilinear
-scaling-filter=1
-
-# Network type: 0=Detector, 1=Classifier, 2=Segmentation, 3=InstanceSegmentation
-network-type=0
-
-# Cluster mode: 1=DBSCAN, 2=NMS, 3=DBSCAN+NMS, 4=No clustering
-cluster-mode=2
-
-# Custom library for YOLO output parsing
-# NOTE: Build from DeepStream-Yolo repository
-custom-lib-path=nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so
-parse-bbox-func-name=NvDsInferParseYolo
-
-# Output layer names
-output-blob-names=output0
-
-# Unique component ID
+model-engine-file=../../models/trt-engines/yolov11n-face/yolov11n-face.engine
+onnx-file=../../models/onnx/yolov11n-face/yolov11n-face.onnx
+labelfile-path=labels.txt
+batch-size=1
+network-mode=2
+num-detected-classes=1
+interval=3
 gie-unique-id=1
+process-mode=1
+network-type=0
+cluster-mode=2
+maintain-aspect-ratio=1
+symmetric-padding=1
+parse-bbox-func-name=NvDsInferParseYolo
+custom-lib-path=nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so
 
 [class-attrs-all]
-# Detection threshold (applied per class)
-pre-cluster-threshold=0.5
+nms-iou-threshold=0.45
+pre-cluster-threshold=0.25
+topk=300
