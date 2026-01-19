@@ -7,27 +7,21 @@
 ## 📋 Bước 1: Clone và Pull code
 
 ```bash
-# SSH vào Jetson
 ssh user@jetson_ip
-
 cd /path/to/icare_ai_edge
 git pull origin dev_ds_2
 ```
 
 ---
 
-## 🔧 Bước 2: Build DeepStream-Yolo Parser (Trên Jetson host, ngoài Docker)
+## 🔧 Bước 2: Build DeepStream-Yolo Parser
 
 ```bash
-# Clone DeepStream-Yolo
+# Clone và build (chỉ 1 lần)
 cd ~
 git clone https://github.com/marcoslucianops/DeepStream-Yolo.git
 cd DeepStream-Yolo
-
-# Export CUDA version
 export CUDA_VER=11.4
-
-# Build parser
 make -C nvdsinfer_custom_impl_Yolo
 
 # Copy vào project
@@ -43,13 +37,13 @@ cp nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so \
 ```bash
 cd /path/to/icare_ai_edge
 
-# YOLOv11n-face (Detection)
+# YOLOv11n-face
 /usr/src/tensorrt/bin/trtexec \
   --onnx=models/onnx/yolov11n-face/yolov11n-face.onnx \
   --saveEngine=models/trt-engines/yolov11n-face/yolov11n-face.engine \
   --fp16
 
-# w600k_r50 (Recognition)
+# w600k_r50
 /usr/src/tensorrt/bin/trtexec \
   --onnx=models/onnx/w600k_r50/w600k_r50.onnx \
   --saveEngine=models/trt-engines/w600k_r50/w600k_r50.engine \
@@ -58,25 +52,20 @@ cd /path/to/icare_ai_edge
 
 ---
 
-## 🐳 Bước 4: Build Docker Images
+## 🐳 Bước 4: Build & Start Docker
 
 ```bash
 cd /path/to/icare_ai_edge
 docker-compose build
-```
-
----
-
-## ▶️ Bước 5: Khởi động Containers
-
-```bash
 docker-compose up -d
-docker ps  # Kiểm tra containers
+docker ps  # Verify containers
 ```
+
+**Lưu ý**: Qdrant sử dụng container cũ `insightface-rest-qdrant-1` (nếu đã có).
 
 ---
 
-## 🎮 Bước 6: Chạy DeepStream (Thủ công)
+## 🎮 Bước 5: Chạy DeepStream (Thủ công)
 
 ### Terminal 1: DeepStream Pipeline
 ```bash
@@ -92,8 +81,9 @@ python3 /app/deepstream/redis_consumer_nvinfer.py
 
 ---
 
-## 📺 Xem Video (VLC trên PC)
+## 📺 Xem Video
 
+VLC → Media → Network Stream:
 ```
 rtsp://<jetson_ip>:8554/ds-output
 ```
@@ -103,17 +93,14 @@ rtsp://<jetson_ip>:8554/ds-output
 ## 🔍 Debug
 
 ```bash
-# Logs
 docker logs icare_deepstream -f
 docker logs icare_ai_consumer -f
-
-# Redis queue
 docker exec icare_redis redis-cli LLEN icare:frames
 ```
 
 ---
 
-## 🛑 Dừng hệ thống
+## 🛑 Dừng
 
 ```bash
 docker-compose down
