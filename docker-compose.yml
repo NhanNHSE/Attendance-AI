@@ -47,21 +47,21 @@ services:
   # FastAPI Main App (Optional)
   # ===========================================
 
-  ai_engine:
-    build: .
-    container_name: icare_ai_engine
-    networks:
-      - icare_network
-    env_file: .env
-    ports:
-      - "8001:8001"
-    volumes:
-      - .:/app
-      - ./models:/app/models
-    depends_on:
-      - qdrant
-      - redis
-    restart: unless-stopped
+  # ai_engine:
+  #   build: .
+  #   container_name: icare_ai_engine
+  #   networks:
+  #     - icare_network
+  #   env_file: .env
+  #   ports:
+  #     - "8001:8001"
+  #   volumes:
+  #     - .:/app
+  #     - ./models:/app/models
+  #   depends_on:
+  #     - qdrant
+  #     - redis
+  #   restart: unless-stopped
 
   # ===========================================
   # DeepStream Pipeline Services
