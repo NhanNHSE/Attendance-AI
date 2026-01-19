@@ -38,3 +38,6 @@ tenacity>=8.0.0
 
 # ONNX Runtime for inference
 onnxruntime>=1.15.0
+
+# Logging
+colorlog>=6.0.0
