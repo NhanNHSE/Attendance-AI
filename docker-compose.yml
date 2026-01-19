@@ -133,7 +133,6 @@ services:
     # Chạy thủ công: docker exec -it icare_ai_consumer python3 /app/deepstream/redis_consumer_nvinfer.py
     depends_on:
       - deepstream
-      - qdrant
 
 networks:
   icare_network:
