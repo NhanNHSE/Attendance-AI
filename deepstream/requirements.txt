@@ -11,6 +11,7 @@ opencv-python-headless>=4.5.0
 # HTTP client
 requests>=2.25.0
 aiohttp>=3.8.0
+aiofiles>=23.0.0
 
 # Database (async)
 asyncpg>=0.27.0
@@ -35,9 +36,18 @@ python-socketio>=5.0.0
 
 # Utilities
 tenacity>=8.0.0
+tqdm>=4.60.0
+python-dateutil>=2.8.0
 
 # ONNX Runtime for inference
 onnxruntime>=1.15.0
+onnx>=1.14.0
 
 # Logging
 colorlog>=6.0.0
+
+# Image processing extras
+scikit-image>=0.21.0
+numba>=0.58.0
+exifread>=3.0.0
+imageio>=2.30.0
