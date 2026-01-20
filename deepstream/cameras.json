@@ -6,27 +6,6 @@
             "rtsp_url": "rtsp://admin:admin@192.168.1.15:554/unicaststream/1",
             "meeting_id": 1,
             "is_active": true
-        },
-        {
-            "id": 2,
-            "name": "Camera 2",
-            "rtsp_url": "rtsp://admin:admin@192.168.1.16:554/unicaststream/1",
-            "meeting_id": 1,
-            "is_active": true
-        },
-        {
-            "id": 3,
-            "name": "Camera 3",
-            "rtsp_url": "rtsp://admin:admin@192.168.1.12:554/unicaststream/1",
-            "meeting_id": 1,
-            "is_active": true
-        },
-        {
-            "id": 4,
-            "name": "Camera 4",
-            "rtsp_url": "rtsp://admin:admin@192.168.1.9:554/unicaststream/1",
-            "meeting_id": 1,
-            "is_active": true
         }
     ]
 }
