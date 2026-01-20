@@ -32,7 +32,7 @@ import logging
 import gi
 gi.require_version('Gst', '1.0')
 gi.require_version('GstRtspServer', '1.0')
-from gi.repository import Gst, GLib, GObject
+from gi.repository import Gst, GLib, GObject, GstRtspServer
 
 import numpy as np
 import cv2
@@ -527,20 +527,56 @@ class DeepStreamNvinferPipeline:
         nvosd.set_property("display-text", 1)  # Show text labels
         self.pipeline.add(nvosd)
         
-        # Simple fakesink for detection only (no RTSP output for now)
-        fakesink = self._create_element("fakesink", "fakesink")
-        fakesink.set_property("sync", 0)
-        fakesink.set_property("async", 0)
-        self.pipeline.add(fakesink)
+        # ============================================================
+        # RTSP Output Pipeline (Best Practices từ NVIDIA)
+        # ============================================================
         
-        # Simple pipeline: streammux → pgie → nvvidconv → nvosd → fakesink
-        # (No RTSP output for now - testing detection only)
+        # Converter sau OSD để chuyển đổi format
+        converter_postosd = self._create_element("nvvideoconvert", "convertor-postosd")
+        self.pipeline.add(converter_postosd)
+        
+        # Caps filter để ép format I420 (yêu cầu bởi nvv4l2h264enc)
+        capsfilter = self._create_element("capsfilter", "capsfilter")
+        caps = Gst.Caps.from_string("video/x-raw(memory:NVMM), format=I420")
+        capsfilter.set_property("caps", caps)
+        self.pipeline.add(capsfilter)
+        
+        # Hardware H264 Encoder
+        encoder = self._create_element("nvv4l2h264enc", "encoder")
+        encoder.set_property("bitrate", 2000000)  # 2 Mbps - giảm để ổn định
+        encoder.set_property("preset-level", 1)   # UltraFast
+        encoder.set_property("insert-sps-pps", True)
+        encoder.set_property("iframeinterval", 30)
+        self.pipeline.add(encoder)
+        
+        # RTP Payloader
+        rtppay = self._create_element("rtph264pay", "rtppay")
+        rtppay.set_property("config-interval", 1)
+        self.pipeline.add(rtppay)
+        
+        # UDP Sink for RTSP Server
+        udpsink = self._create_element("udpsink", "udpsink")
+        udpsink.set_property("host", "224.224.255.255")
+        udpsink.set_property("port", 5400)
+        udpsink.set_property("sync", 0)
+        udpsink.set_property("async", 0)
+        udpsink.set_property("qos", 0)
+        self.pipeline.add(udpsink)
+        
+        # ============================================================
+        # Link Pipeline
+        # streammux → pgie → nvvidconv → nvosd → converter_postosd → caps → encoder → rtppay → udpsink
+        # ============================================================
         streammux.link(pgie)
         pgie.link(nvvidconv)
         nvvidconv.link(nvosd)
-        nvosd.link(fakesink)
+        nvosd.link(converter_postosd)
+        converter_postosd.link(capsfilter)
+        capsfilter.link(encoder)
+        encoder.link(rtppay)
+        rtppay.link(udpsink)
         
-        # Add probe to nvinfer src pad (after detection, before OSD)
+        # Add probe to nvinfer src pad (after detection)
         pgie_src_pad = pgie.get_static_pad("src")
         if pgie_src_pad:
             pgie_src_pad.add_probe(
@@ -549,7 +585,32 @@ class DeepStreamNvinferPipeline:
                 {"camera_manager": self.camera_manager}
             )
         
-        logger.info("✅ Pipeline built (detection only, no RTSP output)")
+        # ============================================================
+        # RTSP Server Integration
+        # ============================================================
+        self._start_rtsp_server()
+        
+        logger.info("✅ Pipeline built with RTSP output on rtsp://localhost:8554/ds-output")
+    
+    def _start_rtsp_server(self):
+        """Start RTSP server to serve the encoded stream"""
+        try:
+            server = GstRtspServer.RTSPServer.new()
+            server.props.service = "8554"
+            server.attach(None)
+            
+            factory = GstRtspServer.RTSPMediaFactory.new()
+            factory.set_launch(
+                '( udpsrc name=pay0 port=5400 buffer-size=524288 '
+                'caps="application/x-rtp, media=video, clock-rate=90000, '
+                'encoding-name=(string)H264, payload=96" )'
+            )
+            factory.set_shared(True)
+            server.get_mount_points().add_factory("/ds-output", factory)
+            
+            logger.info("✅ RTSP Server started on port 8554")
+        except Exception as e:
+            logger.warning(f"⚠️ Could not start RTSP server: {e}")
     
     def _create_source_bin(self, index: int, camera: CameraConfig) -> Optional[Gst.Bin]:
         """Create a source bin for an RTSP camera"""
