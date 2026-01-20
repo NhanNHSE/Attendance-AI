@@ -529,54 +529,18 @@ class DeepStreamNvinferPipeline:
         self.pipeline.add(nvosd)
         
         # ============================================================
-        # RTSP Output Pipeline (Best Practices từ NVIDIA)
+        # DEBUG MODE: Dùng fakesink để test (tạm bỏ RTSP output)
         # ============================================================
+        fakesink = self._create_element("fakesink", "fakesink")
+        fakesink.set_property("sync", 0)
+        fakesink.set_property("async", 0)
+        self.pipeline.add(fakesink)
         
-        # Converter sau OSD để chuyển đổi format
-        converter_postosd = self._create_element("nvvideoconvert", "convertor-postosd")
-        converter_postosd.set_property("nvbuf-memory-type", 0)  # NVBUF_MEM_DEFAULT
-        self.pipeline.add(converter_postosd)
-        
-        # Caps filter để ép format I420 (yêu cầu bởi nvv4l2h264enc)
-        capsfilter = self._create_element("capsfilter", "capsfilter")
-        caps = Gst.Caps.from_string("video/x-raw(memory:NVMM), format=I420")
-        capsfilter.set_property("caps", caps)
-        self.pipeline.add(capsfilter)
-        
-        # Hardware H264 Encoder
-        encoder = self._create_element("nvv4l2h264enc", "encoder")
-        encoder.set_property("bitrate", 2000000)  # 2 Mbps - giảm để ổn định
-        encoder.set_property("preset-level", 1)   # UltraFast
-        encoder.set_property("insert-sps-pps", True)
-        encoder.set_property("iframeinterval", 30)
-        self.pipeline.add(encoder)
-        
-        # RTP Payloader
-        rtppay = self._create_element("rtph264pay", "rtppay")
-        rtppay.set_property("config-interval", 1)
-        self.pipeline.add(rtppay)
-        
-        # UDP Sink for RTSP Server
-        udpsink = self._create_element("udpsink", "udpsink")
-        udpsink.set_property("host", "224.224.255.255")
-        udpsink.set_property("port", 5400)
-        udpsink.set_property("sync", 0)
-        udpsink.set_property("async", 0)
-        udpsink.set_property("qos", 0)
-        self.pipeline.add(udpsink)
-        
-        # ============================================================
-        # Link Pipeline
-        # streammux → pgie → nvvidconv → nvosd → converter_postosd → caps → encoder → rtppay → udpsink
-        # ============================================================
+        # Simple pipeline: streammux → pgie → nvosd → fakesink
+        # (Bỏ nvvidconv để test)
         streammux.link(pgie)
-        pgie.link(nvvidconv)
-        nvvidconv.link(nvosd)
-        nvosd.link(converter_postosd)
-        converter_postosd.link(capsfilter)
-        capsfilter.link(encoder)
-        encoder.link(rtppay)
-        rtppay.link(udpsink)
+        pgie.link(nvosd)
+        nvosd.link(fakesink)
         
         # Add probe to nvinfer src pad (after detection)
         pgie_src_pad = pgie.get_static_pad("src")
@@ -587,12 +551,7 @@ class DeepStreamNvinferPipeline:
                 {"camera_manager": self.camera_manager}
             )
         
-        # ============================================================
-        # RTSP Server Integration
-        # ============================================================
-        self._start_rtsp_server()
-        
-        logger.info("✅ Pipeline built with RTSP output on rtsp://localhost:8554/ds-output")
+        logger.info("✅ Pipeline built (DEBUG MODE - fakesink, no RTSP)")
     
     def _start_rtsp_server(self):
         """Start RTSP server to serve the encoded stream"""
