@@ -517,14 +517,15 @@ class DeepStreamNvinferPipeline:
         pgie.set_property("config-file-path", self.nvinfer_config)
         self.pipeline.add(pgie)
         
-        # Create nvvidconv
-        nvvidconv = self._create_element("nvvidconv", "convertor")
+        # Create nvvideoconvert (trước OSD)
+        nvvidconv = self._create_element("nvvideoconvert", "convertor")
+        nvvidconv.set_property("nvbuf-memory-type", 0)  # NVBUF_MEM_DEFAULT
         self.pipeline.add(nvvidconv)
         
         # Create OSD (for visualization)
         nvosd = self._create_element("nvdsosd", "onscreendisplay")
-        nvosd.set_property("process-mode", 0)  # CPU mode
-        nvosd.set_property("display-text", 1)  # Show text labels
+        nvosd.set_property("process-mode", 2)  # GPU mode thay vì CPU
+        nvosd.set_property("display-text", 0)  # Tắt text để giảm processing
         self.pipeline.add(nvosd)
         
         # ============================================================
@@ -533,6 +534,7 @@ class DeepStreamNvinferPipeline:
         
         # Converter sau OSD để chuyển đổi format
         converter_postosd = self._create_element("nvvideoconvert", "convertor-postosd")
+        converter_postosd.set_property("nvbuf-memory-type", 0)  # NVBUF_MEM_DEFAULT
         self.pipeline.add(converter_postosd)
         
         # Caps filter để ép format I420 (yêu cầu bởi nvv4l2h264enc)
