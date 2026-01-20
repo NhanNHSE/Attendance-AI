@@ -517,30 +517,18 @@ class DeepStreamNvinferPipeline:
         pgie.set_property("config-file-path", self.nvinfer_config)
         self.pipeline.add(pgie)
         
-        # Create nvvideoconvert (trước OSD)
-        nvvidconv = self._create_element("nvvideoconvert", "convertor")
-        nvvidconv.set_property("nvbuf-memory-type", 0)  # NVBUF_MEM_DEFAULT
-        self.pipeline.add(nvvidconv)
-        
-        # Create OSD (for visualization)
-        nvosd = self._create_element("nvdsosd", "onscreendisplay")
-        nvosd.set_property("process-mode", 2)  # GPU mode thay vì CPU
-        nvosd.set_property("display-text", 0)  # Tắt text để giảm processing
-        self.pipeline.add(nvosd)
-        
         # ============================================================
-        # DEBUG MODE: Dùng fakesink để test (tạm bỏ RTSP output)
+        # ULTRA SIMPLE DEBUG: streammux → pgie → fakesink
+        # Bỏ hoàn toàn nvvidconv và OSD
         # ============================================================
         fakesink = self._create_element("fakesink", "fakesink")
         fakesink.set_property("sync", 0)
         fakesink.set_property("async", 0)
         self.pipeline.add(fakesink)
         
-        # Simple pipeline: streammux → pgie → nvosd → fakesink
-        # (Bỏ nvvidconv để test)
+        # Link: streammux → pgie → fakesink
         streammux.link(pgie)
-        pgie.link(nvosd)
-        nvosd.link(fakesink)
+        pgie.link(fakesink)
         
         # Add probe to nvinfer src pad (after detection)
         pgie_src_pad = pgie.get_static_pad("src")
@@ -551,7 +539,7 @@ class DeepStreamNvinferPipeline:
                 {"camera_manager": self.camera_manager}
             )
         
-        logger.info("✅ Pipeline built (DEBUG MODE - fakesink, no RTSP)")
+        logger.info("✅ ULTRA SIMPLE: streammux → pgie → fakesink")
     
     def _start_rtsp_server(self):
         """Start RTSP server to serve the encoded stream"""
