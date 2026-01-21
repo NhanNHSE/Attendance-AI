@@ -312,10 +312,8 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
         except StopIteration:
             break
     
-    # Log every 30 frames for debug
-    import random
-    if random.random() < 0.03:  # ~3% of frames
-        logger.info(f"📊 Probe: frames={frame_count}, objects={total_objects}, queue={detection_queue.qsize()}")
+    # DEBUG: Log every frame
+    logger.info(f"📊 Probe: frames={frame_count}, objects={total_objects}, queue={detection_queue.qsize()}")
     
     return Gst.PadProbeReturn.OK
 
@@ -518,17 +516,60 @@ class DeepStreamNvinferPipeline:
         self.pipeline.add(pgie)
         
         # ============================================================
-        # ULTRA SIMPLE DEBUG: streammux → pgie → fakesink
-        # Bỏ hoàn toàn nvvidconv và OSD
+        # Video Converter (trước OSD)
         # ============================================================
-        fakesink = self._create_element("fakesink", "fakesink")
-        fakesink.set_property("sync", 0)
-        fakesink.set_property("async", 0)
-        self.pipeline.add(fakesink)
+        nvvidconv = self._create_element("nvvideoconvert", "convertor")
+        self.pipeline.add(nvvidconv)
         
-        # Link: streammux → pgie → fakesink
+        # ============================================================
+        # OSD - On Screen Display (vẽ bounding boxes)
+        # ============================================================
+        nvosd = self._create_element("nvdsosd", "onscreendisplay")
+        nvosd.set_property("process-mode", 2)  # GPU mode
+        nvosd.set_property("display-text", 0)  # Tắt text
+        self.pipeline.add(nvosd)
+        
+        # ============================================================
+        # RTSP Output Pipeline (theo Drink-Scan reference)
+        # ============================================================
+        # Converter sau OSD
+        converter_postosd = self._create_element("nvvideoconvert", "convertor-postosd")
+        self.pipeline.add(converter_postosd)
+        
+        # Caps filter - I420 format
+        caps = self._create_element("capsfilter", "capsfilter")
+        caps.set_property("caps", Gst.Caps.from_string("video/x-raw(memory:NVMM), format=I420"))
+        self.pipeline.add(caps)
+        
+        # H264 Encoder
+        encoder = self._create_element("nvv4l2h264enc", "encoder")
+        encoder.set_property("bitrate", 2000000)
+        self.pipeline.add(encoder)
+        
+        # RTP Payloader
+        rtppay = self._create_element("rtph264pay", "rtppay")
+        rtppay.set_property("config-interval", 1)
+        self.pipeline.add(rtppay)
+        
+        # UDP Sink
+        udpsink = self._create_element("udpsink", "udpsink")
+        udpsink.set_property("host", "224.224.255.255")
+        udpsink.set_property("port", 5400)
+        udpsink.set_property("sync", 0)
+        udpsink.set_property("async", 0)
+        self.pipeline.add(udpsink)
+        
+        # ============================================================
+        # Link Pipeline
+        # ============================================================
         streammux.link(pgie)
-        pgie.link(fakesink)
+        pgie.link(nvvidconv)
+        nvvidconv.link(nvosd)
+        nvosd.link(converter_postosd)
+        converter_postosd.link(caps)
+        caps.link(encoder)
+        encoder.link(rtppay)
+        rtppay.link(udpsink)
         
         # Add probe to nvinfer src pad (after detection)
         pgie_src_pad = pgie.get_static_pad("src")
@@ -539,7 +580,10 @@ class DeepStreamNvinferPipeline:
                 {"camera_manager": self.camera_manager}
             )
         
-        logger.info("✅ ULTRA SIMPLE: streammux → pgie → fakesink")
+        # Start RTSP Server
+        self._start_rtsp_server()
+        
+        logger.info("✅ Pipeline built with RTSP output: rtsp://localhost:8554/ds-output")
     
     def _start_rtsp_server(self):
         """Start RTSP server to serve the encoded stream"""
