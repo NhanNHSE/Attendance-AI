@@ -553,10 +553,11 @@ class DeepStreamNvinferPipeline:
         
         # UDP Sink
         udpsink = self._create_element("udpsink", "udpsink")
-        udpsink.set_property("host", "224.224.255.255")
+        udpsink.set_property("host", "127.0.0.1")  # localhost thay vì multicast
         udpsink.set_property("port", 5400)
         udpsink.set_property("sync", 0)
         udpsink.set_property("async", 0)
+        udpsink.set_property("buffer-size", 524288)  # Tăng buffer
         self.pipeline.add(udpsink)
         
         # ============================================================
@@ -606,49 +607,25 @@ class DeepStreamNvinferPipeline:
             logger.warning(f"⚠️ Could not start RTSP server: {e}")
     
     def _create_source_bin(self, index: int, camera: CameraConfig) -> Optional[Gst.Bin]:
-        """Create a source bin for an RTSP camera"""
+        """Create a source bin for an RTSP camera using nvurisrcbin"""
         bin_name = f"source-bin-{index}"
         source_bin = Gst.Bin.new(bin_name)
         
-        # Detect codec
-        codec = "h264"
-        if "h265" in camera.rtsp_url.lower():
-            codec = "h265"
+        # Use nvurisrcbin - tối ưu cho DeepStream và compatible với nhiều cameras
+        uri_src = self._create_element("nvurisrcbin", f"uri-src-{index}")
+        uri_src.set_property("uri", camera.rtsp_url)
+        uri_src.set_property("latency", RTSP_LATENCY)
+        uri_src.set_property("cudadec-memtype", 0)  # NVBUF_MEM_DEFAULT
         
-        depay = "rtph264depay" if codec == "h264" else "rtph265depay"
-        parse = "h264parse" if codec == "h264" else "h265parse"
+        source_bin.add(uri_src)
         
-        # Create elements
-        uri_decode = self._create_element("rtspsrc", f"uri-decode-{index}")
-        uri_decode.set_property("location", camera.rtsp_url)
-        uri_decode.set_property("latency", RTSP_LATENCY)
-        uri_decode.set_property("protocols", "tcp")
-        uri_decode.set_property("retry", 5)
+        # Callback để tạo ghost pad khi source sẵn sàng
+        def on_pad_added(src, pad, bin=source_bin):
+            if pad.get_name().startswith("src"):
+                ghost_pad = Gst.GhostPad.new("src", pad)
+                bin.add_pad(ghost_pad)
         
-        depayloader = self._create_element(depay, f"depay-{index}")
-        parser = self._create_element(parse, f"parse-{index}")
-        decoder = self._create_element("nvv4l2decoder", f"decoder-{index}")
-        decoder.set_property("enable-max-performance", True)
-        
-        # Add to bin
-        for elem in [uri_decode, depayloader, parser, decoder]:
-            source_bin.add(elem)
-        
-        # Link depay → parse → decode
-        depayloader.link(parser)
-        parser.link(decoder)
-        
-        # Connect rtspsrc pad-added signal
-        def on_pad_added(src, pad, depay=depayloader):
-            if pad.get_current_caps().get_structure(0).get_name().startswith("application/x-rtp"):
-                pad.link(depay.get_static_pad("sink"))
-        
-        uri_decode.connect("pad-added", on_pad_added)
-        
-        # Create ghost pad
-        decoder_src_pad = decoder.get_static_pad("src")
-        ghost_pad = Gst.GhostPad.new("src", decoder_src_pad)
-        source_bin.add_pad(ghost_pad)
+        uri_src.connect("pad-added", on_pad_added)
         
         return source_bin
     
