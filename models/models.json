@@ -210,7 +210,6 @@
     "md5": "e3ec0aa70e3a1f985a54baef788cabec",
     "dl_type": "google"
   },
-<<<<<<< HEAD
   "yolov11n-face": {
     "in_package": false,
     "shape": [
@@ -225,23 +224,7 @@
     "output_shape": [1, 5, 8400],
     "note": "YOLOv11n-face: output format [x_center, y_center, w, h, conf], no landmarks"
   },
-=======
->>>>>>> origin/develop
-  "yolov5m-face": {
-    "in_package": false,
-    "shape": [
-      1,
-      3,
-      640,
-      640
-    ],
-    "reshape": true,
-    "function": "yolov5_face",
-    "allow_batching": true,
-    "link": "1degIq0DEFML97PFvfpi-mMN8mfzRzy5z",
-    "md5": "0211fba2d9bd2000109c9aba9d096715",
-    "dl_type": "google"
-  },
+
   "yolov5s-face": {
     "in_package": false,
     "shape": [

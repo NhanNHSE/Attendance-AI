@@ -2,7 +2,7 @@
 # For JetPack 5.1.3 (Jetson AGX Xavier)
 # =====================================
 
-FROM nvcr.io/nvidia/deepstream-l4t:6.3-triton
+FROM nvcr.io/nvidia/deepstream:6.3-triton-multiarch
 
 # Environment
 ENV PYTHONDONTWRITEBYTECODE=1 \
