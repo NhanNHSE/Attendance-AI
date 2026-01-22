@@ -1,0 +1,76 @@
+# NvDCF Performance Configuration for iCare
+# Optimized for Jetson AGX Xavier face tracking
+# Reference: /opt/nvidia/deepstream/deepstream/samples/configs/deepstream-app/config_tracker_NvDCF_perf.yml
+
+%YAML:1.0
+
+NvDCF:
+  # Maximum number of targets to track
+  maxTargetsPerStream: 30
+  
+  # Feature extraction
+  filterLr: 0.15
+  gaussianSigma: 0.75
+  
+  # Search region
+  minSearchRegionScale: 1.0
+  maxSearchRegionScale: 3.0
+  searchRegionPaddingScale: 1.0
+  
+  # Tracking thresholds
+  minDetectionConfidence: 0.3
+  
+  # State management
+  minTrackerConfidence: 0.6
+  minTargetHits: 3
+  probationAge: 3
+  maxShadowTrackingAge: 30
+  earlyTerminationAge: 1
+  
+  # Feature type (0: histogram, 1: mini-DCF, 2: mini-DCF Hog)
+  featureImgSizeLevel: 2
+  
+  # Re-association
+  minIouDiff4NewTarget: 0.8
+  minTrackerConfidence4NewTarget: 0.7
+  
+  # Visual tracking
+  useUniqueID: 1
+  useBufferedOutput: 0
+  
+  # Performance optimization
+  useColorNames: 0
+  useHighPrecisionFeature: 0
+
+TargetManagement:
+  # Preserve target ID across re-identification
+  preserveStreamUpdateOrder: 0
+  
+  # Maximum targets
+  maxTargetsPerStream: 30
+  
+  # Termination policy
+  minIou4TargetMatching: 0.0
+  
+  # Shadow tracking
+  enableBboxUnClipping: 1
+  
+TrajectoryManagement:
+  # Age management
+  maxTrajectoryAge: 60
+  minTrajectoryLength: 3
+  
+DataAssociator:
+  # Association thresholds
+  minMatchingScore4Overall: 0.0
+  minMatchingScore4SizePositionDistance: 0.0
+  minMatchingScore4QueryIoU: 0.0
+  
+  # Association weights
+  weightPositionDistance: 0.4
+  weightSizeDistance: 0.1
+  weightAppearance: 0.5
+  weightIoU: 0.0
+  
+  # Size penalty
+  minSizeOverlapToAbortMove: 0.9

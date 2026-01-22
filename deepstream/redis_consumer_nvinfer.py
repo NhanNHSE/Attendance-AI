@@ -71,7 +71,7 @@ class RecognitionProcessor:
         if self._initialized:
             return
         
-        logger.info(f"🚀 Initializing recognition model ({self.backend})...")
+        logger.info(f"[START] Initializing recognition model ({self.backend})...")
         
         try:
             if self.backend == "trt":
@@ -87,10 +87,10 @@ class RecognitionProcessor:
             
             self.rec_model.prepare()
             self._initialized = True
-            logger.info("✅ Recognition model initialized!")
+            logger.info("[OK] Recognition model initialized!")
             
         except Exception as e:
-            logger.error(f"❌ Failed to initialize: {e}")
+            logger.error(f"[ERROR] Failed to initialize: {e}")
             raise
     
     def get_embedding(self, face_bytes: bytes) -> Optional[List[float]]:
@@ -230,7 +230,7 @@ async def main():
     try:
         processor.initialize()
     except Exception as e:
-        logger.error(f"❌ Init failed: {e}")
+        logger.error(f"[ERROR] Init failed: {e}")
         return
     
     # Connect Redis
@@ -238,15 +238,15 @@ async def main():
     try:
         r = redis.Redis(host=REDIS_HOST, port=REDIS_PORT, db=0)
         r.ping()
-        logger.info("✅ Redis connected")
+        logger.info("[OK] Redis connected")
     except Exception as e:
-        logger.error(f"❌ Redis failed: {e}")
+        logger.error(f"[ERROR] Redis failed: {e}")
         return
     
     # Initialize CheckinService with Redis client
     checkin_service = CheckinService(redis_client=r)
     
-    logger.info("🧠 Consuming pre-detected faces...")
+    logger.info("[AI] Consuming pre-detected faces...")
     
     last_stats = time.time()
     
@@ -271,6 +271,12 @@ async def main():
                     camera_id = payload["camera_id"]
                     meeting_id = payload["meeting_id"]
                     confidence = payload.get("confidence", 0.0)
+                    track_id = payload.get("track_id", 0)
+                    is_new_track = payload.get("is_new_track", True)
+                    
+                    # Log track info for debugging
+                    if is_new_track:
+                        logger.debug(f"[NEW] Track {track_id} from camera {camera_id}")
                 else:
                     # Legacy format - skip (should use regular consumer)
                     logger.warning("Received non-nvinfer frame, skipping")
@@ -291,7 +297,7 @@ async def main():
                 
                 if result:
                     stats.increment('recognized')
-                    logger.info(f"✅ Camera {camera_id}: {result} checked in!")
+                    logger.info(f"[OK] Camera {camera_id}: {result} checked in!")
                 else:
                     stats.increment('unknown')
                     
@@ -304,7 +310,7 @@ async def main():
             # Stats every 30s
             now = time.time()
             if now - last_stats > 30:
-                logger.info(f"📊 {stats.summary()} | Queue={r.llen(REDIS_QUEUE_KEY)}")
+                logger.info(f"[STATS] {stats.summary()} | Queue={r.llen(REDIS_QUEUE_KEY)}")
                 last_stats = now
             
 

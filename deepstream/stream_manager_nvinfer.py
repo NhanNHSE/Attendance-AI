@@ -45,7 +45,15 @@ from config import (
     API_BASE_URL, FRAME_INTERVAL,
     JPEG_QUALITY, MAX_QUEUE_SIZE, STREAM_WIDTH, STREAM_HEIGHT,
     RTSP_LATENCY, DROP_FRAMES, NUM_PUBLISHERS,
-    LOG_LEVEL
+    LOG_LEVEL, DEBUG_MODE, METRICS_LOG_INTERVAL,
+    TRACK_UPDATE_INTERVAL, TRACK_STALE_TIMEOUT,
+    PROBE_LATENCY_THRESHOLD_MS, print_config_summary
+)
+
+# Metrics & Debug
+from metrics import (
+    metrics, state_logger, DebugTimer,
+    log_detection, log_error, format_bbox
 )
 
 # DeepStream Python bindings
@@ -82,12 +90,14 @@ class CameraConfig:
 
 @dataclass
 class DetectedFace:
-    """Detected face from nvinfer"""
+    """Detected face from nvinfer with tracking info"""
     camera_id: int
     meeting_id: int
     bbox: tuple  # (x1, y1, x2, y2)
     confidence: float
     face_crop: bytes  # JPEG encoded face crop
+    track_id: int = 0  # Tracking ID from nvtracker
+    is_new_track: bool = True  # True if this is a newly detected track
     full_frame: Optional[bytes] = None  # Full frame for evidence
     timestamp: float = field(default_factory=time.time)
 
@@ -111,16 +121,16 @@ class CameraManager:
         # Try API first
         try:
             cameras = self._fetch_from_api()
-            logger.info(f"✅ Loaded {len(cameras)} cameras from API")
+            logger.info(f"[OK] Loaded {len(cameras)} cameras from API")
         except Exception as e:
-            logger.warning(f"⚠️ API fetch failed: {e}")
+            logger.warning(f"[WARNING] API fetch failed: {e}")
             
             # Fallback to local config
             try:
                 cameras = self._load_from_file()
-                logger.info(f"✅ Loaded {len(cameras)} cameras from config file")
+                logger.info(f"[OK] Loaded {len(cameras)} cameras from config file")
             except Exception as e2:
-                logger.error(f"❌ Config file load failed: {e2}")
+                logger.error(f"[ERROR] Config file load failed: {e2}")
         
         with self._lock:
             self.cameras = {c.id: c for c in cameras}
@@ -214,12 +224,16 @@ detection_queue = DetectionQueue()
 
 
 # ============================================
-# nvinfer Probe Callback
+# nvtracker Probe Callback
 # ============================================
 def osd_sink_pad_buffer_probe(pad, info, u_data):
     """
-    Probe function to extract detection results from nvinfer.
-    Called for each frame after inference.
+    Probe function to extract detection results from nvtracker.
+    Called for each frame after tracking.
+    
+    Filters based on:
+    - New tracks (is_new_track=True)
+    - Track update interval (re-embed existing tracks periodically)
     """
     if not PYDS_AVAILABLE:
         return Gst.PadProbeReturn.OK
@@ -234,9 +248,15 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
     
     l_frame = batch_meta.frame_meta_list
     camera_manager = u_data.get('camera_manager')
+    track_update_interval = u_data.get('track_update_interval', 10.0)
+    last_track_update = u_data.get('last_track_update', {})
     
     frame_count = 0
     total_objects = 0
+    new_tracks = 0
+    updated_tracks = 0
+    skipped_tracks = 0
+    current_time = time.time()
     
     while l_frame is not None:
         try:
@@ -257,15 +277,11 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
             camera_id = camera.id
             meeting_id = camera.meeting_id
         
-        # Get frame dimensions
-        frame_width = frame_meta.source_frame_width
-        frame_height = frame_meta.source_frame_height
-        
         # Count objects in this frame
         num_objects = frame_meta.num_obj_meta
         total_objects += num_objects
         
-        # Iterate through detected objects
+        # Iterate through tracked objects
         l_obj = frame_meta.obj_meta_list
         
         while l_obj is not None:
@@ -276,31 +292,57 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
             
             # Check if it's a face (class_id = 0)
             if obj_meta.class_id == 0:
-                # Handle confidence - may be -1 if not set properly
-                confidence = obj_meta.confidence
-                if confidence < 0:
-                    confidence = 0.0  # Default if not set
-                rect = obj_meta.rect_params
+                # Get track ID from nvtracker
+                track_id = obj_meta.object_id
                 
-                # Get bounding box
-                x1 = int(rect.left)
-                y1 = int(rect.top)
-                x2 = int(rect.left + rect.width)
-                y2 = int(rect.top + rect.height)
+                # Create unique key for track (camera + track_id)
+                track_key = (camera_id, track_id)
                 
-                # Extract face crop (need to access frame data)
-                # Note: This requires nvbufsurface access
-                face_crop = extract_face_crop(gst_buffer, frame_meta, x1, y1, x2, y2)
+                # Determine if this track should be processed
+                last_update = last_track_update.get(track_key, 0)
+                time_since_update = current_time - last_update
                 
-                if face_crop is not None:
-                    detected_face = DetectedFace(
-                        camera_id=camera_id,
-                        meeting_id=meeting_id,
-                        bbox=(x1, y1, x2, y2),
-                        confidence=confidence,
-                        face_crop=face_crop
-                    )
-                    detection_queue.put(detected_face)
+                is_new_track = (last_update == 0)
+                should_update = is_new_track or (time_since_update >= track_update_interval)
+                
+                if should_update:
+                    # Handle confidence - may be -1 if not set properly
+                    confidence = obj_meta.confidence
+                    if confidence < 0:
+                        confidence = obj_meta.tracker_confidence if hasattr(obj_meta, 'tracker_confidence') else 0.0
+                    
+                    rect = obj_meta.rect_params
+                    
+                    # Get bounding box
+                    x1 = int(rect.left)
+                    y1 = int(rect.top)
+                    x2 = int(rect.left + rect.width)
+                    y2 = int(rect.top + rect.height)
+                    
+                    # Extract face crop
+                    face_crop = extract_face_crop(gst_buffer, frame_meta, x1, y1, x2, y2)
+                    
+                    if face_crop is not None:
+                        detected_face = DetectedFace(
+                            camera_id=camera_id,
+                            meeting_id=meeting_id,
+                            bbox=(x1, y1, x2, y2),
+                            confidence=confidence,
+                            face_crop=face_crop,
+                            track_id=track_id,
+                            is_new_track=is_new_track
+                        )
+                        detection_queue.put(detected_face)
+                        
+                        # Update last track time
+                        last_track_update[track_key] = current_time
+                        
+                        if is_new_track:
+                            new_tracks += 1
+                        else:
+                            updated_tracks += 1
+                else:
+                    skipped_tracks += 1
             
             try:
                 l_obj = l_obj.next
@@ -312,8 +354,31 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
         except StopIteration:
             break
     
-    # DEBUG: Log every frame
-    logger.info(f"📊 Probe: frames={frame_count}, objects={total_objects}, queue={detection_queue.qsize()}")
+    # Clean up old tracks (configurable via TRACK_STALE_TIMEOUT)
+    stale_keys = [k for k, v in last_track_update.items() if current_time - v > TRACK_STALE_TIMEOUT]
+    for key in stale_keys:
+        del last_track_update[key]
+    
+    # Update metrics
+    metrics.increment('total_frames', frame_count)
+    metrics.increment('total_detections', total_objects)
+    metrics.increment('total_new_tracks', new_tracks)
+    metrics.increment('total_updated_tracks', updated_tracks)
+    metrics.increment('total_skipped_tracks', skipped_tracks)
+    metrics.set_gauge('active_tracks', len(last_track_update))
+    metrics.set_gauge('queue_size', detection_queue.qsize())
+    metrics.tick('detection')
+    
+    # Periodic metrics logging
+    state_logger.maybe_log()
+    
+    # Log only when there are new or updated tracks
+    if DEBUG_MODE or new_tracks > 0 or updated_tracks > 0:
+        logger.info(
+            f"[STATS] Probe: frames={frame_count}, objects={total_objects}, "
+            f"new={new_tracks}, updated={updated_tracks}, skipped={skipped_tracks}, "
+            f"queue={detection_queue.qsize()}, active_tracks={len(last_track_update)}"
+        )
     
     return Gst.PadProbeReturn.OK
 
@@ -416,22 +481,34 @@ class RedisPublisher(threading.Thread):
                 "confidence": face.confidence,
                 "timestamp": face.timestamp,
                 "face_b64": base64.b64encode(face.face_crop).decode('utf-8'),
-                "pre_detected": True  # Flag indicating face already detected
+                "pre_detected": True,  # Flag indicating face already detected
+                "track_id": face.track_id,  # Tracking ID from nvtracker
+                "is_new_track": face.is_new_track  # New track or periodic update
             }
             
             json_data = json.dumps(payload)
             self._redis.lpush(REDIS_QUEUE_KEY, json_data)
             self._published += 1
             
-            if self._published % 100 == 0:
-                logger.debug(f"Publisher {self.publisher_id}: published {self._published}")
+            # Update metrics
+            metrics.increment('total_published')
+            metrics.tick('publish')
+            
+            # Debug logging for new tracks
+            if DEBUG_MODE or face.is_new_track:
+                log_detection(
+                    face.camera_id, face.track_id, face.bbox,
+                    face.confidence, face.is_new_track
+                )
                 
         except redis.RedisError as e:
             self._failed += 1
+            metrics.increment('total_errors')
             if self._failed % 10 == 0:
-                logger.error(f"Redis publish failed ({self._failed}): {e}")
+                log_error('RedisPublisher', e, {'publisher_id': self.publisher_id})
         except Exception as e:
-            logger.error(f"Publish error: {e}")
+            metrics.increment('total_errors')
+            log_error('RedisPublisher', e)
     
     def stop(self):
         """Stop the publisher thread gracefully"""
@@ -471,6 +548,16 @@ class DeepStreamNvinferPipeline:
             os.path.dirname(__file__),
             "nvinfer/config_infer_primary_yolov11.txt"
         )
+        
+        # nvtracker config
+        self.tracker_config = os.path.join(
+            os.path.dirname(__file__),
+            "nvinfer/tracker_config.txt"
+        )
+        
+        # Track update interval (seconds) - how often to re-embed tracked faces
+        self.track_update_interval = 10.0
+        self._last_track_update: Dict[int, float] = {}  # track_id -> last_update_time
     
     def _create_element(self, element_type: str, name: str) -> Gst.Element:
         """Create a GStreamer element"""
@@ -508,12 +595,26 @@ class DeepStreamNvinferPipeline:
                 
                 if srcpad and sinkpad:
                     srcpad.link(sinkpad)
-                    logger.info(f"✅ Added camera {camera.id}: {camera.name}")
+                    logger.info(f"[OK] Added camera {camera.id}: {camera.name}")
         
         # Create nvinfer for face detection
         pgie = self._create_element("nvinfer", "primary-inference")
         pgie.set_property("config-file-path", self.nvinfer_config)
         self.pipeline.add(pgie)
+        
+        # ============================================================
+        # nvtracker - Multi-Object Tracking (NvDCF)
+        # ============================================================
+        tracker = self._create_element("nvtracker", "tracker")
+        tracker.set_property("ll-lib-file", "/opt/nvidia/deepstream/deepstream/lib/libnvds_nvmultiobjecttracker.so")
+        tracker.set_property("ll-config-file", os.path.join(os.path.dirname(__file__), "nvinfer/config_tracker_NvDCF_perf.yml"))
+        tracker.set_property("tracker-width", 640)
+        tracker.set_property("tracker-height", 480)
+        tracker.set_property("gpu-id", 0)
+        tracker.set_property("enable-batch-process", 1)
+        tracker.set_property("display-tracking-id", 1)
+        self.pipeline.add(tracker)
+        logger.info("[OK] nvtracker (NvDCF) added for multi-object tracking")
         
         # ============================================================
         # Video Converter (trước OSD)
@@ -561,10 +662,11 @@ class DeepStreamNvinferPipeline:
         self.pipeline.add(udpsink)
         
         # ============================================================
-        # Link Pipeline
+        # Link Pipeline (with nvtracker)
         # ============================================================
         streammux.link(pgie)
-        pgie.link(nvvidconv)
+        pgie.link(tracker)
+        tracker.link(nvvidconv)
         nvvidconv.link(nvosd)
         nvosd.link(converter_postosd)
         converter_postosd.link(caps)
@@ -572,19 +674,24 @@ class DeepStreamNvinferPipeline:
         encoder.link(rtppay)
         rtppay.link(udpsink)
         
-        # Add probe to nvinfer src pad (after detection)
-        pgie_src_pad = pgie.get_static_pad("src")
-        if pgie_src_pad:
-            pgie_src_pad.add_probe(
+        # Add probe to tracker src pad (after tracking)
+        tracker_src_pad = tracker.get_static_pad("src")
+        if tracker_src_pad:
+            tracker_src_pad.add_probe(
                 Gst.PadProbeType.BUFFER,
                 osd_sink_pad_buffer_probe,
-                {"camera_manager": self.camera_manager}
+                {
+                    "camera_manager": self.camera_manager,
+                    "track_update_interval": self.track_update_interval,
+                    "last_track_update": self._last_track_update
+                }
             )
+            logger.info("[OK] Probe attached to tracker for face extraction with track IDs")
         
         # Start RTSP Server
         self._start_rtsp_server()
         
-        logger.info("✅ Pipeline built with RTSP output: rtsp://localhost:8554/ds-output")
+        logger.info("[OK] Pipeline built with RTSP output: rtsp://localhost:8554/ds-output")
     
     def _start_rtsp_server(self):
         """Start RTSP server to serve the encoded stream"""
@@ -602,9 +709,9 @@ class DeepStreamNvinferPipeline:
             factory.set_shared(True)
             server.get_mount_points().add_factory("/ds-output", factory)
             
-            logger.info("✅ RTSP Server started on port 8554")
+            logger.info("[OK] RTSP Server started on port 8554")
         except Exception as e:
-            logger.warning(f"⚠️ Could not start RTSP server: {e}")
+            logger.warning(f"[WARNING] Could not start RTSP server: {e}")
     
     def _create_source_bin(self, index: int, camera: CameraConfig) -> Optional[Gst.Bin]:
         """Create a source bin for an RTSP camera using nvurisrcbin"""
@@ -671,7 +778,7 @@ class DeepStreamNvinferPipeline:
             return False
         
         self.is_running = True
-        logger.info("🚀 Pipeline started")
+        logger.info("[START] Pipeline started")
         
         # Run main loop
         self.loop = GLib.MainLoop()
@@ -706,8 +813,11 @@ class DeepStreamApp:
     def run(self):
         logger.info("=" * 60)
         logger.info("   DeepStream nvinfer Stream Manager")
-        logger.info("   YOLOv11n-face Detection Pipeline")
+        logger.info("   YOLOv11n-face Detection + nvtracker Pipeline")
         logger.info("=" * 60)
+        
+        # Print configuration summary
+        print_config_summary()
         
         # Load cameras
         cameras = self.camera_manager.load_cameras()
@@ -716,7 +826,8 @@ class DeepStreamApp:
             logger.error("No cameras found!")
             return
         
-        logger.info(f"Loaded {len(cameras)} cameras")
+        logger.info(f"[OK] Loaded {len(cameras)} cameras")
+        metrics.set_gauge('active_cameras', len(cameras))
         
         # Start Redis publishers
         logger.info(f"Starting {NUM_PUBLISHERS} Redis publishers...")
@@ -738,6 +849,10 @@ class DeepStreamApp:
     def stop(self):
         logger.info("Shutting down...")
         
+        # Log final metrics summary
+        logger.info("[STATS] Final Metrics Summary:")
+        metrics.log_summary(logging.INFO)
+        
         if self.pipeline:
             self.pipeline.stop()
         
@@ -745,7 +860,7 @@ class DeepStreamApp:
         for pub in self.publishers:
             pub.join_graceful(timeout=5.0)
         
-        logger.info("Shutdown complete")
+        logger.info("[OK] Shutdown complete")
 
 
 # ============================================

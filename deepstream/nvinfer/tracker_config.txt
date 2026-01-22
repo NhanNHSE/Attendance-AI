@@ -1,0 +1,26 @@
+# NvDCF Tracker Configuration for iCare Face Tracking
+# Reference: DeepStream SDK 6.x Tracker Plugin
+# Platform: Jetson AGX Xavier
+
+[tracker]
+# Tracker dimensions (optimized for face tracking)
+tracker-width=640
+tracker-height=480
+
+# GPU configuration
+gpu-id=0
+
+# NvDCF tracker library
+ll-lib-file=/opt/nvidia/deepstream/deepstream/lib/libnvds_nvmultiobjecttracker.so
+
+# Use performance-optimized NvDCF config
+ll-config-file=/app/deepstream/nvinfer/config_tracker_NvDCF_perf.yml
+
+# Batch processing for multi-stream
+enable-batch-process=1
+
+# Past frame analysis for better tracking
+enable-past-frame=1
+
+# Display tracking ID on OSD
+display-tracking-id=1
