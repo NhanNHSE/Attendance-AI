@@ -611,7 +611,7 @@ class DeepStreamNvinferPipeline:
         tracker.set_property("tracker-width", 640)
         tracker.set_property("tracker-height", 480)
         tracker.set_property("gpu-id", 0)
-        tracker.set_property("enable-batch-process", 1)
+        # Note: enable-batch-process property removed - NvDCF handles batch processing via YAML config
         tracker.set_property("display-tracking-id", 1)
         self.pipeline.add(tracker)
         logger.info("[OK] nvtracker (NvDCF) added for multi-object tracking")
