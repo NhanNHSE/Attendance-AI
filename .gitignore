@@ -16,3 +16,4 @@ qdrant_data/*
 
 audio_test_short_1.mp3
 test_speech_injection.py
+check_mic.py

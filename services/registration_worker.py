@@ -4,6 +4,7 @@ import io
 from datetime import datetime
 import redis.asyncio as redis
 from typing import Dict, Any, Optional
+from minio.error import S3Error
 from core.config import settings
 from core.clients import MINIO_CLIENT, redis_client  
 from services.ai_service import detect_faces_and_embed
@@ -22,6 +23,12 @@ async def fetch_image_from_minio(object_key: str) -> Optional[bytes]:
             lambda: MINIO_CLIENT.get_object(settings.MINIO_BUCKET_NAME, object_key)
         )
         return response.read()
+    except S3Error as e:
+        if e.code == "NoSuchKey":
+            logger.error(f"❌ File không tồn tại trên MinIO (NoSuchKey): {object_key}")
+            return b"FILE_NOT_FOUND" 
+        logger.error(f"❌ MinIO Error: {e}")
+        return None
     except Exception as e:
         logger.error("❌ MinIO Download Error: {}".format(e))
         return None
@@ -31,6 +38,7 @@ async def fetch_image_from_minio(object_key: str) -> Optional[bytes]:
             response.release_conn()
 
 async def process_registration_task(payload: Dict[str, Any]) -> bool:
+    logger.info(f"📍 WORKER ENTRY: Nhận payload thực tế: {payload}")
     action = payload.get("action", "upsert")
     qdrant_id = payload.get("qdrant_id")
     object_key = payload.get("object_key")
@@ -39,17 +47,24 @@ async def process_registration_task(payload: Dict[str, Any]) -> bool:
     final_status = "AI_ERROR"
     try:
         if action == "delete":
-            await delete_vector(qdrant_id)
-            logger.info("Deleted delegate with qdrant_id: {}".format(qdrant_id))
+            if qdrant_id:
+                await delete_vector(qdrant_id)
+                logger.info("Deleted delegate with qdrant_id: {}".format(qdrant_id))
             return True
 
-        if not qdrant_id or not object_key:
+        if not qdrant_id or not object_key or object_key == "DELETE_ACTION":
             logger.warning("Invalid registration payload: {}".format(payload))
             final_status = "INVALID_PAYLOAD"
             await _report_result_to_backend(delegate_id, final_status)
             return True
         
         image_bytes = await fetch_image_from_minio(object_key)
+
+        if image_bytes == b"FILE_NOT_FOUND":
+            logger.warning(f"⏩ Bỏ qua task do ảnh đã bị xóa hoặc không tồn tại: {object_key}")
+            await _report_result_to_backend(delegate_id, "FILE_NOT_FOUND")
+            return True 
+
         if not image_bytes:
             return False # Try again
         
@@ -109,20 +124,25 @@ async def start_registration_worker():
 
     while True:
         try:
-            # Read new tasks
-            response = await r.xreadgroup(
-                GROUP_NAME, CONSUMER_NAME, {STREAM_NAME: ">"}, count=1, block=10000
-            )
+            for msg_id_to_read in [">", "0"]:
+                response = await r.xreadgroup(
+                    GROUP_NAME, CONSUMER_NAME, {STREAM_NAME: msg_id_to_read}, count=1, block=5000
+                )
 
-            if not response:
-                continue
+                if not response:
+                    continue
 
-            for stream, messages in response:
-                for msg_id, payload in messages:
-                    success = await process_registration_task(payload)
-                    if success:
-                        await r.xack(STREAM_NAME, GROUP_NAME, msg_id)
+                for stream, messages in response:
+                    for msg_id, payload in messages:
+                        try:
+                            success = await process_registration_task(payload)
+                            
+                            await r.xack(STREAM_NAME, GROUP_NAME, msg_id)
+                            
+                        except Exception as e:
+                            logger.error(f"❌ Critical Error processing {msg_id}: {e}")
+                            await asyncio.sleep(1) 
         
         except Exception as e:
-            logger.error("❌ Registration Worker Error: {}".format(e))
-            await asyncio.sleep(5)  
+            logger.error(f"❌ Registration Worker Loop Error: {e}")
+            await asyncio.sleep(2)  
