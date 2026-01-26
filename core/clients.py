@@ -1,40 +1,16 @@
-import os
+import asyncio
 import redis.asyncio as redis
-from minio import Minio
 import httpx
+from minio import Minio
 from qdrant_client import AsyncQdrantClient
 from core.config import settings
-from dotenv import load_dotenv
+from logger import logger
 
-load_dotenv()
+DELEGATE_FOLDER = "uploads/delegates"
+AUDIO_FOLDER = "uploads/audio_meetings"
 
-MINIO_ENDPOINT=os.getenv('MINIO_ENDPOINT', "")
-MINIO_ACCESS_KEY=os.getenv('MINIO_ACCESS_KEY', "")
-MINIO_SECRET_KEY=os.getenv('MINIO_SECRET_KEY', "")
-MINIO_BUCKET_NAME=os.getenv('MINIO_BUCKET_NAME', "")
-MINIO_PUBLIC_HOST = os.getenv("MINIO_PUBLIC_HOST", "http://localhost:9000")
-
-QDRANT_URL = os.getenv('QDRANT_URL', "")
-QDRANT_API_KEY = os.getenv('QDRANT_API_KEY', "")
-
-
-MINIO_CLIENT = Minio(
-    endpoint=MINIO_ENDPOINT, 
-    access_key=MINIO_ACCESS_KEY, 
-    secret_key=MINIO_SECRET_KEY,
-    secure=False # Nếu MinIO chạy với HTTPS thì bật True
-)
-
-if not MINIO_CLIENT.bucket_exists(MINIO_BUCKET_NAME):
-    MINIO_CLIENT.make_bucket(MINIO_BUCKET_NAME)
-
-QDRANT_COLLECTION_NAME  = 'face'
-QDRANT_CLIENT = AsyncQdrantClient(
-    api_key=os.getenv('QDRANT_API_KEY', ""), 
-    url=os.getenv('QDRANT_URL', ""), 
-)
-
-HTTP_CLIENT = httpx.AsyncClient()
+raw_endpoint = settings.MINIO_ENDPOINT.replace("http://", "").replace("https://", "").strip("/")
+minio_secure_bool = str(settings.MINIO_SECURE).lower() == 'true'
 
 redis_client = redis.from_url(
     settings.REDIS_URL,
@@ -42,5 +18,40 @@ redis_client = redis.from_url(
     encoding="utf-8",
     max_connections=20
 )
+
+MINIO_CLIENT = Minio(
+    endpoint=raw_endpoint, 
+    access_key=settings.MINIO_ACCESS_KEY, 
+    secret_key=settings.MINIO_SECRET_KEY,
+    secure=minio_secure_bool # Nếu MinIO chạy với HTTPS thì bật True
+)
+
+QDRANT_CLIENT = AsyncQdrantClient(
+    url=settings.QDRANT_URL,
+    api_key=settings.QDRANT_API_KEY,
+    timeout=30.0
+)
+
+HTTP_CLIENT = httpx.AsyncClient(timeout=10.0)
+
+async def init_infrastructure():
+    try:
+        loop = asyncio.get_event_loop()
+        bucket_exists = await loop.run_in_executor(
+            None, 
+            lambda: MINIO_CLIENT.bucket_exists(settings.MINIO_BUCKET_NAME)
+        )
+        
+        if not bucket_exists:
+            await loop.run_in_executor(
+                None, 
+                lambda: MINIO_CLIENT.make_bucket(settings.MINIO_BUCKET_NAME)
+            )
+            logger.info("📦 Created MinIO Bucket: {}".format(settings.MINIO_BUCKET_NAME))
+        else:
+            logger.info("✅ Bucket '{}' is ready.".format(settings.MINIO_BUCKET_NAME))
+    except Exception as e:
+        logger.error("⚠️ Infrastructure initialization warning: {}".format(e))
+        
 
 

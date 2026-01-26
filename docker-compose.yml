@@ -2,11 +2,12 @@ version: '3.8'
 services:
   qdrant:
     image: qdrant/qdrant:latest
+    container_name: icare_qdrant
     volumes: ["./qdrant_data:/qdrant/storage"]
     ports: ["6333:6333"]
 
   ai_engine:
-    image: insightface-cuda11:latest
+    image: huynnq3/insightface-cuda11:latest
     privileged: true
     runtime: nvidia
     build: .
@@ -29,7 +30,19 @@ services:
       - /dev/nvhost-prof-gpu
       - /dev/nvhost-as-gpu
       - /dev/nvmap
+    
+    networks:
+      - icare_net
+
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    restart: always
     # deploy: # Mở nếu có GPU
     #   resources:
     #     reservations:
     #       devices: [{driver: nvidia, count: 1, capabilities: [gpu]}]
+
+networks:
+  icare_net:
+    driver: bridge

@@ -25,8 +25,8 @@ async def lifespan(app: FastAPI):
             for cam in cameras:
                 await camera_manager.start_camera(cam['id'], cam['url'])
 
-            if meeting_id:
-                await camera_manager.start_audio(meeting_id)
+            # if meeting_id:
+            #     await camera_manager.start_audio(meeting_id)
     except Exception as e:
         logger.error(f"⚠️ Could not sync active cameras on startup: {e}")
 

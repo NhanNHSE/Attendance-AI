@@ -15,3 +15,5 @@ __pycache__/
 qdrant_data/*
 
 onnxruntime_gpu-1.15.1-cp38-cp38-linux_aarch64.whl
+audio_test_short_1.mp3
+test_speech_injection.py

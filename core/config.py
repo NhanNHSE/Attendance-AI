@@ -34,6 +34,7 @@ class AIModels(BaseSettings):
 class Settings(BaseSettings):
     REDIS_URL: str
     QDRANT_URL: str
+    QDRANT_API_KEY: str
     QDRANT_COLLECTION: str = "delegates"
     
     # Redis Stream Names
@@ -45,6 +46,7 @@ class Settings(BaseSettings):
     MINIO_ACCESS_KEY: str
     MINIO_SECRET_KEY: str
     MINIO_BUCKET_NAME: str
+    MINIO_SECURE: str
 
     BACKEND_URL: str
 

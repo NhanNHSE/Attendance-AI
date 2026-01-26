@@ -1,4 +1,4 @@
-FROM insightface-cuda11:latest
+FROM huynnq3/insightface-cuda11:latest
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
@@ -9,6 +9,7 @@ RUN apt-get update && apt-get install -y bash
 
 # Cài đặt đầy đủ dependencies cho AI và xử lý Video
 RUN apt-get update && apt-get install -y --no-install-recommends \
+    portaudio19-dev \
     build-essential \
     libgl1 \
     libglib2.0-0 \
