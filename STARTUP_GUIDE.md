@@ -2,6 +2,42 @@
 
 ## Environment: Jetson AGX Xavier (JetPack 5.1.3)
 
+## Step 0: Initial System Setup (Fresh Device)
+
+Before cloning the code, ensure your Jetson is ready.
+
+### 1. Maximize Performance
+```bash
+# Set power mode to MAXN (maximum performance)
+sudo nvpmodel -m 0
+sudo jetson_clocks
+```
+
+### 2. Install Docker Compose
+JetPack usually comes with Docker, but not Docker Compose.
+```bash
+# Install Docker Compose dependencies
+sudo apt-get update
+sudo apt-get install -y libffi-dev python3-pip curl
+
+# Install Docker Compose binary
+sudo curl -L "https://github.com/docker/compose/releases/download/v2.24.1/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+sudo chmod +x /usr/local/bin/docker-compose
+
+# Add user to docker group (fixes permission denied)
+sudo usermod -aG docker $USER
+newgrp docker
+```
+
+### 3. Verify Nvidia Runtime
+Ensure Docker can access the GPU.
+```bash
+# Check nvidia-container-runtime
+sudo systemctl restart docker
+docker run --rm --runtime nvidia --network host nvcr.io/nvidia/l4t-base:r35.4.1 nvcc --version
+```
+*Expected output: Cuda compilation tools, release 11.4...*
+
 ---
 
 ## Step 1: Clone and Pull Code

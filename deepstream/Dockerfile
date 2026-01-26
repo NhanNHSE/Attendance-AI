@@ -8,7 +8,9 @@
 # ============================================
 # Stage 1: Dependencies
 # ============================================
-FROM nvcr.io/nvidia/deepstream:6.3-triton-multiarch AS base
+# Using samples image (lighter than triton, excludes Triton Inference Server)
+# Compatible with JetPack 5.1.2 (L4T 35.4.1)
+FROM nvcr.io/nvidia/deepstream:6.3-samples-multiarch AS base
 
 # Environment
 ENV PYTHONDONTWRITEBYTECODE=1 \
