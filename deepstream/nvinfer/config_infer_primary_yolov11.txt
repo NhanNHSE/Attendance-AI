@@ -1,6 +1,5 @@
 # DeepStream nvinfer Configuration for YOLOv11n-face
 # Reference: https://github.com/NhanNHSE/DeepStream-YOLOv11
-
 [property]
 gpu-id=0
 net-scale-factor=0.0039215697906911373
@@ -20,7 +19,6 @@ maintain-aspect-ratio=1
 symmetric-padding=1
 parse-bbox-func-name=NvDsInferParseYolo
 custom-lib-path=nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so
-
 [class-attrs-all]
 nms-iou-threshold=0.45
 pre-cluster-threshold=0.25
