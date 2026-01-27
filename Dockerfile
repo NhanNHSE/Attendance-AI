@@ -2,12 +2,14 @@ FROM huynnq3/insightface-cuda11:latest
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    PYTHONPATH=/app
+    PYTHONPATH=/app \
+    HOME=/home/appuser
+
+USER root
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y bash
 
-# Cài đặt đầy đủ dependencies cho AI và xử lý Video
 RUN apt-get update && apt-get install -y --no-install-recommends \
     portaudio19-dev \
     build-essential \
@@ -37,8 +39,14 @@ RUN python3 -m pip install --force-reinstall --no-cache-dir /app/onnxruntime_gpu
 COPY . .
 
 COPY requirements.txt .
-# requirements.txt này chứa: insightface, onnxruntime-gpu (hoặc cpu), opencv-python, v.v.
-RUN pip install --no-cache-dir --upgrade pip && \
-    pip install --no-cache-dir -r requirements.txt
+
+RUN pip install --no-cache-dir --upgrade pip
+
+RUN pip install --no-cache-dir -r requirements.txt
+
+RUN addgroup --system appgroup && \
+    adduser --system --ingroup appgroup --home /home/appuser --shell /bin/sh appuser && \
+    adduser appuser audio
 
 CMD ["python3", "main.py"]
+

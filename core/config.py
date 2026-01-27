@@ -35,7 +35,7 @@ class Settings(BaseSettings):
     REDIS_URL: str
     QDRANT_URL: str
     QDRANT_API_KEY: str
-    QDRANT_COLLECTION: str = "delegates"
+    QDRANT_COLLECTION: str = "face"
     
     # Redis Stream Names
     ATTENDANCE_STREAM: str = "attendance:events"

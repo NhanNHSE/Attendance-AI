@@ -110,6 +110,7 @@ class AudioRecorder:
             channels=self.channels,
             rate=self.rate,
             input=True,
+            input_device_index=1,
             frames_per_buffer=self.chunk_size,
             stream_callback=self._mic_callback
         )

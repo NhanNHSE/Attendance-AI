@@ -57,8 +57,10 @@ class CameraWorker:
 
         while self.is_running:
             if self.latest_frame is None:
-                await asyncio.sleep(0.01)
+                await asyncio.sleep(0.1)
                 continue
+            
+            await asyncio.sleep(0.5)
 
             start_time = time.time()
             frame_to_proc = self.latest_frame.copy()
@@ -99,8 +101,17 @@ class CameraWorker:
             await asyncio.sleep(0.1)
 
     async def run(self):
-        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|stimeout;5000000|max_delay;500000|flags;low_delay|allowed_media_types;video"
-        
+        options = "|".join([
+            "rtsp_transport;tcp",
+            "stimeout;5000000",
+            "max_delay;500000",
+            "probesize;100000",
+            "analyzeduration;100000",
+            "fflags;nobuffer",
+            "flags;low_delay"
+        ])
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = options
+
         cap = cv2.VideoCapture(self.rtsp_url, cv2.CAP_FFMPEG)
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 

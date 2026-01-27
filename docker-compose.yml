@@ -5,7 +5,8 @@ services:
     container_name: icare_qdrant
     volumes: ["./qdrant_data:/qdrant/storage"]
     ports: ["6333:6333"]
-
+    networks:
+      - icare_net
   ai_engine:
     image: huynnq3/insightface-cuda11:latest
     privileged: true
@@ -19,6 +20,8 @@ services:
       - /tmp/argus_socket:/tmp/argus_socket
       - /tmp/.X11-unix:/tmp/.X11-unix:rw
     depends_on: [qdrant]
+    links:
+      - qdrant
     environment:
       NVIDIA_VISIBLE_DEVICES: all
       NVIDIA_DRIVER_CAPABILITIES: compute,utility
@@ -34,10 +37,13 @@ services:
     networks:
       - icare_net
 
-    dns:
-      - 8.8.8.8
-      - 1.1.1.1
     restart: always
+
+    # devices:
+    #   - "/dev/snd:/dev/snd"
+    
+    # privileged: true 
+
     # deploy: # Mở nếu có GPU
     #   resources:
     #     reservations:
