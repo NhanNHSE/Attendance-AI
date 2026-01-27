@@ -116,21 +116,10 @@ class CameraManager:
     
     def load_cameras(self) -> List[CameraConfig]:
         """Load cameras from API with fallback to config file"""
-        cameras = []
-        
-        # Try API first
-        try:
-            cameras = self._fetch_from_api()
-            logger.info(f"[OK] Loaded {len(cameras)} cameras from API")
-        except Exception as e:
-            logger.warning(f"[WARNING] API fetch failed: {e}")
-            
-            # Fallback to local config
-            try:
-                cameras = self._load_from_file()
-                logger.info(f"[OK] Loaded {len(cameras)} cameras from config file")
-            except Exception as e2:
-                logger.error(f"[ERROR] Config file load failed: {e2}")
+        # HARDCODED FOR DEBUGGING: Always load from file
+        logger.info(f"[DEBUG] Forcing load from local file: {self.config_file}")
+        cameras = self._load_from_file()
+        logger.info(f"[OK] Loaded {len(cameras)} cameras from config file")
         
         with self._lock:
             self.cameras = {c.id: c for c in cameras}
