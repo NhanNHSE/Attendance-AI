@@ -709,59 +709,73 @@ class DeepStreamNvinferPipeline:
             logger.warning(f"[WARNING] Could not start RTSP server: {e}")
     
     def _create_source_bin(self, index: int, camera: CameraConfig) -> Optional[Gst.Bin]:
-        """Create a source bin using rtspsrc -> decodebin -> nvvidconv"""
-        logger.info(f"[CAMERA-{index}] Creating source bin (rtspsrc)...")
-        logger.info(f"  Name: {camera.name}")
+        """Create a robust source bin: uridecodebin -> nvvideoconvert -> capsfilter"""
+        logger.info(f"[CAMERA-{index}] Creating source bin...")
         logger.info(f"  URL: {camera.rtsp_url}")
         
         bin_name = f"source-bin-{index}"
         source_bin = Gst.Bin.new(bin_name)
         
-        # 1. RTSP Source
-        rtspsrc = self._create_element("rtspsrc", f"rtspsrc-{index}")
-        rtspsrc.set_property("location", camera.rtsp_url)
-        rtspsrc.set_property("latency", RTSP_LATENCY)
-        rtspsrc.set_property("protocols", 4)  # Force TCP
-        rtspsrc.set_property("drop-on-latency", True)
+        # 1. URI Decode Bin
+        uri_decode = self._create_element("uridecodebin", f"uri-decode-{index}")
+        uri_decode.set_property("uri", camera.rtsp_url)
         
-        # 2. Decode Bin
-        decodebin = self._create_element("decodebin", f"decodebin-{index}")
+        # Configure internal rtspsrc to force TCP
+        def on_source_setup(element, source):
+            if source.get_factory().get_name() == "rtspsrc":
+                source.set_property("protocols", 4) # TCP
+                source.set_property("latency", RTSP_LATENCY)
+                source.set_property("drop-on-latency", True)
         
-        source_bin.add(rtspsrc)
-        source_bin.add(decodebin)
+        uri_decode.connect("source-setup", on_source_setup)
         
-        # Link rtspsrc -> decodebin (dynamic)
-        def on_rtspsrc_pad_added(src, pad):
-            if not pad.get_current_caps().to_string().startswith("application/x-rtp"):
-                return
-            logger.info(f"[CAMERA-{index}] RTSP linked to decodebin")
-            sink_pad = decodebin.get_static_pad("sink")
-            pad.link(sink_pad)
+        # 2. Converter & Caps (To ensure NVMM memory for nvstreammux)
+        nvvidconv = self._create_element("nvvideoconvert", f"nvvidconv-{index}")
+        capsfilt = self._create_element("capsfilter", f"capsfilt-{index}")
+        caps = Gst.Caps.from_string("video/x-raw(memory:NVMM)")
+        capsfilt.set_property("caps", caps)
+        
+        source_bin.add(uri_decode)
+        source_bin.add(nvvidconv)
+        source_bin.add(capsfilt)
+        
+        # Link: nvvidconv -> capsfilt
+        nvvidconv.link(capsfilt)
+        
+        # Create ghost pad for the BIN from capsfilter src
+        # We do this upfront? No, capsfilter src is static.
+        bin_pad = capsfilt.get_static_pad("src")
+        if not bin_pad:
+            logger.error(f"[CAMERA-{index}] Failed to get capsfilter src pad")
+            return None
             
-        rtspsrc.connect("pad-added", on_rtspsrc_pad_added)
+        ghost_pad = Gst.GhostPad.new("src", bin_pad)
+        source_bin.add_pad(ghost_pad)
         
-        # Link decodebin -> ghost pad (dynamic)
-        def on_decodebin_pad_added(src, pad):
+        # Dynamic Link: uridecodebin -> nvvidconv
+        def on_pad_added(src, pad, target=nvvidconv):
             name = pad.get_name()
+            logger.info(f"[CAMERA-{index}] uridecodebin pad added: {name}")
+            
+            # Check caps
             caps = pad.get_current_caps()
             if not caps: return
             media_type = caps.get_structure(0).get_name()
             
             if media_type.startswith("video"):
-                logger.info(f"[CAMERA-{index}] ✓ Video decoded ({media_type})")
+                # Link to nvvideoconvert sink
+                sink_pad = target.get_static_pad("sink")
+                if sink_pad.is_linked():
+                    return # Already linked
                 
-                # Check if we need nvvidconv to ensure NVMM memory?
-                # Usually nvstreammux requires NVMM.
-                # decodebin on Jetson usually outputs NVMM via nvv4l2decoder.
-                
-                ghost_pad = Gst.GhostPad.new("src", pad)
-                if not source_bin.add_pad(ghost_pad):
-                    logger.error(f"[CAMERA-{index}] Failed to add ghost pad")
-                    return
-                    
-                metrics.increment(f'camera_{index}_connected')
-                
-        decodebin.connect("pad-added", on_decodebin_pad_added)
+                ret = pad.link(sink_pad)
+                if ret == Gst.PadLinkReturn.OK:
+                    logger.info(f"[CAMERA-{index}] ✓ Linked video pad to converter")
+                    metrics.increment(f'camera_{index}_connected')
+                else:
+                    logger.error(f"[CAMERA-{index}] ✗ Failed to link pad: {ret}")
+
+        uri_decode.connect("pad-added", on_pad_added)
         
         return source_bin
     
