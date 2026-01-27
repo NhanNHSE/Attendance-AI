@@ -97,6 +97,8 @@ services:
     privileged: true
     networks:
       - icare_network
+    ports:
+      - "8554:8554" # RTSP output
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
