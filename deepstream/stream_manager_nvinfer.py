@@ -709,59 +709,59 @@ class DeepStreamNvinferPipeline:
             logger.warning(f"[WARNING] Could not start RTSP server: {e}")
     
     def _create_source_bin(self, index: int, camera: CameraConfig) -> Optional[Gst.Bin]:
-        """Create a source bin using uridecodebin with TCP forced"""
-        logger.info(f"[CAMERA-{index}] Creating source bin (uridecodebin)...")
+        """Create a source bin using rtspsrc -> decodebin -> nvvidconv"""
+        logger.info(f"[CAMERA-{index}] Creating source bin (rtspsrc)...")
         logger.info(f"  Name: {camera.name}")
         logger.info(f"  URL: {camera.rtsp_url}")
         
         bin_name = f"source-bin-{index}"
         source_bin = Gst.Bin.new(bin_name)
         
-        # Use uridecodebin for better compatibility and control
-        uri_decode = self._create_element("uridecodebin", f"uri-decode-{index}")
-        uri_decode.set_property("uri", camera.rtsp_url)
+        # 1. RTSP Source
+        rtspsrc = self._create_element("rtspsrc", f"rtspsrc-{index}")
+        rtspsrc.set_property("location", camera.rtsp_url)
+        rtspsrc.set_property("latency", RTSP_LATENCY)
+        rtspsrc.set_property("protocols", 4)  # Force TCP
+        rtspsrc.set_property("drop-on-latency", True)
         
-        # Configure internal rtspsrc via signal
-        def on_source_setup(element, source):
-            if source.get_factory().get_name() == "rtspsrc":
-                logger.info(f"[CAMERA-{index}] Configuring rtspsrc: forcing TCP, latency={RTSP_LATENCY}")
-                source.set_property("protocols", 4)  # 4 = TCP (gst.RTSP_LOWER_TRANS_TCP)
-                source.set_property("latency", RTSP_LATENCY)
-                source.set_property("drop-on-latency", True)
-                
-        uri_decode.connect("source-setup", on_source_setup)
+        # 2. Decode Bin
+        decodebin = self._create_element("decodebin", f"decodebin-{index}")
         
-        source_bin.add(uri_decode)
+        source_bin.add(rtspsrc)
+        source_bin.add(decodebin)
         
-        def on_pad_added(src, pad, bin=source_bin):
-            name = pad.get_name()
-            logger.info(f"[CAMERA-{index}] Pad added: {name}")
+        # Link rtspsrc -> decodebin (dynamic)
+        def on_rtspsrc_pad_added(src, pad):
+            if not pad.get_current_caps().to_string().startswith("application/x-rtp"):
+                return
+            logger.info(f"[CAMERA-{index}] RTSP linked to decodebin")
+            sink_pad = decodebin.get_static_pad("sink")
+            pad.link(sink_pad)
             
-            # We only care about decoded video
-            if not name.startswith("src_"):
-                return
-
+        rtspsrc.connect("pad-added", on_rtspsrc_pad_added)
+        
+        # Link decodebin -> ghost pad (dynamic)
+        def on_decodebin_pad_added(src, pad):
+            name = pad.get_name()
             caps = pad.get_current_caps()
-            if not caps:
-                return
-                
-            structure = caps.get_structure(0)
-            media_type = structure.get_name()
+            if not caps: return
+            media_type = caps.get_structure(0).get_name()
             
             if media_type.startswith("video"):
-                logger.info(f"[CAMERA-{index}] ✓ Video stream connected! Linking ghost pad.")
+                logger.info(f"[CAMERA-{index}] ✓ Video decoded ({media_type})")
                 
-                # Check if we need to convert? 
-                # nvstreammux expects NVMM. uridecodebin on Jetson usually outputs NVMM with nvv4l2decoder.
-                # Just in case, we can rely on nvstreammux to complain if caps are wrong, 
-                # but usually uridecodebin handles it.
+                # Check if we need nvvidconv to ensure NVMM memory?
+                # Usually nvstreammux requires NVMM.
+                # decodebin on Jetson usually outputs NVMM via nvv4l2decoder.
                 
-                # Link to ghost pad
                 ghost_pad = Gst.GhostPad.new("src", pad)
-                bin.add_pad(ghost_pad)
+                if not source_bin.add_pad(ghost_pad):
+                    logger.error(f"[CAMERA-{index}] Failed to add ghost pad")
+                    return
+                    
                 metrics.increment(f'camera_{index}_connected')
-        
-        uri_decode.connect("pad-added", on_pad_added)
+                
+        decodebin.connect("pad-added", on_decodebin_pad_added)
         
         return source_bin
     
