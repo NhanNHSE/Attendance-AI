@@ -55,6 +55,9 @@ COPY requirements.txt /tmp/app_requirements.txt
 RUN pip3 install --no-cache-dir -r /tmp/ds_requirements.txt \
     && pip3 install --no-cache-dir -r /tmp/app_requirements.txt || true
 
+# Install DeepStream Python bindings (pyds)
+RUN pip3 install --no-cache-dir pyds-ext
+
 # ============================================
 # Stage 3: Application
 # ============================================
