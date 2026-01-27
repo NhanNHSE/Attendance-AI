@@ -238,6 +238,12 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
     if not PYDS_AVAILABLE:
         return Gst.PadProbeReturn.OK
     
+    # Log progress every 100 frames
+    frame_count_metric = metrics.get_counter('total_frames')
+    if frame_count_metric > 0 and frame_count_metric % 100 == 0:
+        logger.info(f"[PROGRESS] Processed {frame_count_metric} frames, "
+                  f"queue size: {detection_queue.qsize()}")
+
     gst_buffer = info.get_buffer()
     if not gst_buffer:
         return Gst.PadProbeReturn.OK
@@ -715,6 +721,11 @@ class DeepStreamNvinferPipeline:
     
     def _create_source_bin(self, index: int, camera: CameraConfig) -> Optional[Gst.Bin]:
         """Create a source bin for an RTSP camera using nvurisrcbin"""
+        logger.info(f"[CAMERA-{index}] Creating source bin...")
+        logger.info(f"  Name: {camera.name}")
+        logger.info(f"  URL: {camera.rtsp_url}")
+        logger.info(f"  Meeting ID: {camera.meeting_id}")
+
         bin_name = f"source-bin-{index}"
         source_bin = Gst.Bin.new(bin_name)
         
@@ -723,14 +734,17 @@ class DeepStreamNvinferPipeline:
         uri_src.set_property("uri", camera.rtsp_url)
         uri_src.set_property("latency", RTSP_LATENCY)
         uri_src.set_property("cudadec-memtype", 0)  # NVBUF_MEM_DEFAULT
+        uri_src.set_property("drop-on-latency", True)  # Prevent buffer buildup
         
         source_bin.add(uri_src)
         
         # Callback để tạo ghost pad khi source sẵn sàng
         def on_pad_added(src, pad, bin=source_bin):
             if pad.get_name().startswith("src"):
+                logger.info(f"[CAMERA-{index}] ✓ Stream connected! Pad ready.")
                 ghost_pad = Gst.GhostPad.new("src", pad)
                 bin.add_pad(ghost_pad)
+                metrics.increment(f'camera_{index}_connected')
         
         uri_src.connect("pad-added", on_pad_added)
         
@@ -762,7 +776,7 @@ class DeepStreamNvinferPipeline:
         return True
     
     def start(self):
-        """Start the pipeline"""
+        """Start the pipeline with health monitoring"""
         if not self.pipeline:
             self.build_pipeline()
         
@@ -772,20 +786,58 @@ class DeepStreamNvinferPipeline:
         bus.connect("message", self._on_bus_message)
         
         # Start pipeline
+        logger.info("[PIPELINE] Setting state to PLAYING...")
         ret = self.pipeline.set_state(Gst.State.PLAYING)
         if ret == Gst.StateChangeReturn.FAILURE:
-            logger.error("Failed to start pipeline")
+            logger.error("[PIPELINE] ✗ Failed to start pipeline")
             return False
         
         self.is_running = True
-        logger.info("[START] Pipeline started")
+        logger.info("[PIPELINE] ✓ State changed to PLAYING")
+
+        # Health check timer
+        last_frame_count = [0]  # Use list to allow modification in closure
+        
+        def check_pipeline_health():
+            if not self.is_running:
+                return False  # Stop timer
+            
+            frame_count = metrics.get_counter('total_frames')
+            detection_count = metrics.get_counter('total_detections')
+            queue_size = detection_queue.qsize()
+            
+            # Calculate FPS
+            frames_delta = frame_count - last_frame_count[0]
+            fps = frames_delta / 10.0  # 10 second interval
+            last_frame_count[0] = frame_count
+            
+            logger.info(
+                f"[HEALTH] Frames: {frame_count} (+{frames_delta}/10s = {fps:.1f} fps), "
+                f"Detections: {detection_count}, Queue: {queue_size}"
+            )
+            
+            # Warning if no frames processed
+            if frame_count == 0:
+                logger.warning("[HEALTH] ⚠ No frames processed yet! Check camera connection.")
+            
+            return True  # Continue timer
+        
+        # Check health mỗi 10 giây
+        GLib.timeout_add_seconds(10, check_pipeline_health)
+        logger.info("[PIPELINE] Health monitor started (10s interval)")
         
         # Run main loop
+        logger.info("[PIPELINE] Starting main loop...")
+        logger.info("=" * 70)
+        logger.info("Pipeline is RUNNING. Press Ctrl+C to stop.")
+        logger.info("Monitor RTSP output: ffplay rtsp://localhost:8554/ds-output")
+        logger.info("=" * 70)
+        
         self.loop = GLib.MainLoop()
         try:
             self.loop.run()
         except KeyboardInterrupt:
-            pass
+            logger.info("\n[PIPELINE] Interrupted by user (Ctrl+C)")
         
         return True
     

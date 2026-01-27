@@ -3,7 +3,7 @@
         {
             "id": 1,
             "name": "Camera 1",
-            "rtsp_url": "rtsp://admin:admin@192.168.1.15:554/unicaststream/1",
+            "rtsp_url": "rtsp://admin:admin@192.168.1.16:554/unicaststream/1",
             "meeting_id": 1,
             "is_active": true
         }
