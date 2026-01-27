@@ -56,7 +56,7 @@ RUN pip3 install --no-cache-dir -r /tmp/ds_requirements.txt \
     && pip3 install --no-cache-dir -r /tmp/app_requirements.txt || true
 
 # Install DeepStream Python bindings (pyds)
-RUN bash /opt/nvidia/deepstream/deepstream/user_deepstream_python_apps_install.sh
+RUN pip3 install --no-cache-dir pyds-ext
 
 # ============================================
 # Stage 3: Application
