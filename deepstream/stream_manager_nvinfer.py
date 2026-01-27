@@ -674,6 +674,26 @@ class DeepStreamNvinferPipeline:
         encoder.link(rtppay)
         rtppay.link(udpsink)
         
+        # DEBUG: Add probe after streammux to verify frames are being muxed
+        def debug_mux_probe(pad, info):
+            logger.debug("[DEBUG] Frame passed through STREAMMUX!")
+            return Gst.PadProbeReturn.OK
+        
+        mux_src_pad = streammux.get_static_pad("src")
+        if mux_src_pad:
+            mux_src_pad.add_probe(Gst.PadProbeType.BUFFER, debug_mux_probe)
+            logger.info("[DEBUG] Probe attached to streammux src pad")
+        
+        # DEBUG: Add probe after nvinfer to verify inference is working
+        def debug_infer_probe(pad, info):
+            logger.debug("[DEBUG] Frame passed through NVINFER!")
+            return Gst.PadProbeReturn.OK
+        
+        pgie_src_pad = pgie.get_static_pad("src")
+        if pgie_src_pad:
+            pgie_src_pad.add_probe(Gst.PadProbeType.BUFFER, debug_infer_probe)
+            logger.info("[DEBUG] Probe attached to nvinfer src pad")
+        
         # Add probe to tracker src pad (after tracking)
         tracker_src_pad = tracker.get_static_pad("src")
         if tracker_src_pad:
