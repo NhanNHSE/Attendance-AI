@@ -5,13 +5,13 @@
 gpu-id=0
 net-scale-factor=0.0039215697906911373
 model-color-format=0
-model-engine-file=../../models/onnx/yolov11n-face/yolov11n-face.onnx_b4_gpu0_fp16.engine
+model-engine-file=../../models/onnx/yolov11n-face/yolov11n-face.onnx_b3_gpu0_fp16.engine
 onnx-file=../../models/onnx/yolov11n-face/yolov11n-face.onnx
 labelfile-path=labels.txt
-batch-size=1
+batch-size=3
 network-mode=2
 num-detected-classes=1
-interval=0
+interval=5
 gie-unique-id=1
 process-mode=1
 network-type=0
