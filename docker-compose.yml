@@ -63,30 +63,30 @@ services:
   # DeepStream Pipeline Services
   # ===========================================
 
-  rtsp-server:
-    build:
-      context: .
-      dockerfile: deepstream/Dockerfile
-    container_name: icare_rtsp_server
-    runtime: nvidia
-    networks:
-      - icare_network
-    ports:
-      - "8554:8554"
-    volumes:
-      - ./models:/app/models:ro
-    command: python3 /app/deepstream/rtsp_server.py
-    restart: unless-stopped
-    depends_on:
-      redis:
-        condition: service_healthy
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [ gpu ]
+  # rtsp-server: (DISABLED - deepstream pipeline has built-in RTSP server)
+  # build:
+  #   context: .
+  #   dockerfile: deepstream/Dockerfile
+  # container_name: icare_rtsp_server
+  # runtime: nvidia
+  # networks:
+  #   - icare_network
+  # ports:
+  #   - "8554:8554"
+  # volumes:
+  #   - ./models:/app/models:ro
+  # command: python3 /app/deepstream/rtsp_server.py
+  # restart: unless-stopped
+  # depends_on:
+  #   redis:
+  #     condition: service_healthy
+  # deploy:
+  #   resources:
+  #     reservations:
+  #       devices:
+  #         - driver: nvidia
+  #           count: 1
+  #           capabilities: [ gpu ]
 
   deepstream:
     build:
@@ -125,7 +125,6 @@ services:
     command: sleep infinity
     # Chạy thủ công: docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.py
     depends_on:
-      - rtsp-server
       - redis
     deploy:
       resources:
