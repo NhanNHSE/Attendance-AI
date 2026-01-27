@@ -96,6 +96,11 @@ class Metrics:
         with self._lock:
             setattr(self._metrics, name, value)
             self._metrics.last_update = time.time()
+
+    def get_counter(self, name: str) -> int:
+        """Get current value of a counter"""
+        with self._lock:
+            return getattr(self._metrics, name, 0)
     
     def record_latency(self, name: str, latency_ms: float):
         """Record latency measurement"""
