@@ -734,7 +734,6 @@ class DeepStreamNvinferPipeline:
         uri_src.set_property("uri", camera.rtsp_url)
         uri_src.set_property("latency", RTSP_LATENCY)
         uri_src.set_property("cudadec-memtype", 0)  # NVBUF_MEM_DEFAULT
-        uri_src.set_property("drop-on-latency", True)  # Prevent buffer buildup
         
         source_bin.add(uri_src)
         
