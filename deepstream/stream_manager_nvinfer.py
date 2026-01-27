@@ -589,8 +589,13 @@ class DeepStreamNvinferPipeline:
                 sinkpad = streammux.get_request_pad(f"sink_{idx}")
                 
                 if srcpad and sinkpad:
-                    srcpad.link(sinkpad)
-                    logger.info(f"[OK] Added camera {camera.id}: {camera.name}")
+                    ret = srcpad.link(sinkpad)
+                    if ret == Gst.PadLinkReturn.OK:
+                        logger.info(f"[OK] Camera {camera.id} ({camera.name}) linked to streammux sink_{idx}")
+                    else:
+                        logger.error(f"[ERROR] Camera {camera.id} link FAILED: {ret}")
+                else:
+                    logger.error(f"[ERROR] Camera {camera.id}: srcpad={srcpad}, sinkpad={sinkpad}")
         
         # Create nvinfer for face detection
         pgie = self._create_element("nvinfer", "primary-inference")
@@ -751,6 +756,12 @@ class DeepStreamNvinferPipeline:
             
         ghost_pad = Gst.GhostPad.new("src", bin_pad)
         source_bin.add_pad(ghost_pad)
+        
+        # DEBUG: Add probe to verify frames are flowing through source bin
+        def debug_src_probe(pad, info, idx=index):
+            logger.debug(f"[CAMERA-{idx}] Frame passing through source bin!")
+            return Gst.PadProbeReturn.OK
+        bin_pad.add_probe(Gst.PadProbeType.BUFFER, debug_src_probe)
         
         # Dynamic Link: uridecodebin -> nvvidconv
         def on_pad_added(src, pad, target=nvvidconv):
