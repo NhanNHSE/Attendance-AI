@@ -617,10 +617,29 @@ class DeepStreamNvinferPipeline:
         logger.info("[OK] nvtracker (NvDCF) added for multi-object tracking")
         
         # ============================================================
-        # Video Converter (trước OSD)
+        # Video Converter (To RGBA for Face Extraction)
         # ============================================================
         nvvidconv = self._create_element("nvvideoconvert", "convertor")
         self.pipeline.add(nvvidconv)
+
+        # Force RGBA for Face Extraction & OSD
+        caps_rgba = self._create_element("capsfilter", "caps-rgba")
+        caps_rgba.set_property("caps", Gst.Caps.from_string("video/x-raw(memory:NVMM), format=RGBA"))
+        self.pipeline.add(caps_rgba)
+        
+        # ============================================================
+        # Tiler (Composite 3 streams into 1 grid)
+        # ============================================================
+        tiler = self._create_element("nvmultistreamtiler", "tiler")
+        tiler_rows = int(math.sqrt(len(self.cameras)))
+        tiler_cols = int(math.ceil(len(self.cameras) / tiler_rows))
+        tiler.set_property("rows", tiler_rows)
+        tiler.set_property("columns", tiler_cols)
+        tiler.set_property("width", 1280)
+        tiler.set_property("height", 720)
+        tiler.set_property("gpu-id", 0)
+        self.pipeline.add(tiler)
+        logger.info(f"[OK] Added tiler ({tiler_rows}x{tiler_cols})")
         
         # ============================================================
         # OSD - On Screen Display (vẽ bounding boxes)
@@ -644,7 +663,7 @@ class DeepStreamNvinferPipeline:
         
         # H264 Encoder
         encoder = self._create_element("nvv4l2h264enc", "encoder")
-        encoder.set_property("bitrate", 2000000)
+        encoder.set_property("bitrate", 4000000)  # Tăng bitrate cho 3 cams
         self.pipeline.add(encoder)
         
         # RTP Payloader
@@ -658,7 +677,7 @@ class DeepStreamNvinferPipeline:
         udpsink.set_property("port", 5400)
         udpsink.set_property("sync", 0)
         udpsink.set_property("async", 0)
-        udpsink.set_property("buffer-size", 524288)  # Tăng buffer
+        udpsink.set_property("buffer-size", 5242880)  # Tăng buffer x10
         self.pipeline.add(udpsink)
         
         # ============================================================
@@ -667,7 +686,9 @@ class DeepStreamNvinferPipeline:
         streammux.link(pgie)
         pgie.link(tracker)
         tracker.link(nvvidconv)
-        nvvidconv.link(nvosd)
+        nvvidconv.link(caps_rgba)
+        caps_rgba.link(tiler)
+        tiler.link(nvosd)
         nvosd.link(converter_postosd)
         converter_postosd.link(caps)
         caps.link(encoder)
@@ -694,10 +715,10 @@ class DeepStreamNvinferPipeline:
             pgie_src_pad.add_probe(Gst.PadProbeType.BUFFER, debug_infer_probe)
             logger.info("[DEBUG] Probe attached to nvinfer src pad")
         
-        # Add probe to tracker src pad (after tracking)
-        tracker_src_pad = tracker.get_static_pad("src")
-        if tracker_src_pad:
-            tracker_src_pad.add_probe(
+        # Add probe to tiler sink pad (where format is RGBA and frames are still separate)
+        tiler_sink_pad = tiler.get_static_pad("sink")
+        if tiler_sink_pad:
+            tiler_sink_pad.add_probe(
                 Gst.PadProbeType.BUFFER,
                 osd_sink_pad_buffer_probe,
                 {
@@ -706,7 +727,7 @@ class DeepStreamNvinferPipeline:
                     "last_track_update": self._last_track_update
                 }
             )
-            logger.info("[OK] Probe attached to tracker for face extraction with track IDs")
+            logger.info("[OK] Probe attached to tiler sink pad (RGBA/Batch) for face extraction")
         
         # Start RTSP Server
         self._start_rtsp_server()
