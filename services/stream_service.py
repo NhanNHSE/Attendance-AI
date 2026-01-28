@@ -105,13 +105,16 @@ class CameraWorker:
             "rtsp_transport;tcp",
             "stimeout;5000000",
             "max_delay;500000",
-            "probesize;100000",
-            "analyzeduration;100000",
-            "fflags;nobuffer",
+            "probesize;2000000",
+            "analyzeduration;2000000",
+            "fflags;nobuffer+discardcorrupt",
             "flags;low_delay"
         ])
         os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = options
 
+        # from util.log_util import suppress_stderr
+
+        # with suppress_stderr():
         cap = cv2.VideoCapture(self.rtsp_url, cv2.CAP_FFMPEG)
         cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 

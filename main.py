@@ -28,8 +28,15 @@ async def lifespan(app: FastAPI):
             for cam in cameras:
                 await camera_manager.start_camera(cam['id'], cam['url'])
 
-            # if meeting_id:
-            #     await camera_manager.start_audio(meeting_id)
+            if meeting_id:
+                # Bọc task để bắt lỗi nếu task crash
+                async def wrapped_recorder():
+                    try:
+                        await camera_manager.start_audio(meeting_id)
+                    except Exception as e:
+                        logger.error(f"❌ BACKGROUND TASK CRASHED: {e}")
+
+                asyncio.create_task(wrapped_recorder())
     except Exception as e:
         logger.error(f"⚠️ Could not sync active cameras on startup: {e}")
 
@@ -38,8 +45,6 @@ async def lifespan(app: FastAPI):
         "control": asyncio.create_task(start_control_worker()),
         "verification": asyncio.create_task(start_verification_worker())
     }
-
-    logger.info("📡 Background Workers are now online.")
 
     logger.info("📡 Background Workers are now online.")
 
@@ -57,21 +62,12 @@ async def lifespan(app: FastAPI):
         await camera_manager.stop_camera(cam_id)
 
     for mid in list(camera_manager.audio_tasks.keys()):
-        await camera_manager.start_audio(mid)
+        await camera_manager.stop_audio(mid)
 
     await redis_client.close()
-    await HTTP_CLIENT.aclose()
+    await HTTP_CLIENT.close()
     logger.info("🔌 All connections closed. AI Edge is offline.")
 
-
-    for cam_id in list(camera_manager.workers.keys()):
-        await camera_manager.stop_camera(cam_id)
-
-    await redis_client.close()
-    await HTTP_CLIENT.aclose()
-    logger.info("🔌 All connections closed. AI Edge is offline.")
-
-    
 
 app = FastAPI(title="iCare AI Edge Engine", lifespan=lifespan)
 

@@ -11,22 +11,28 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y bash
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
-    portaudio19-dev \
+    # --- System & Build Tools ---
     build-essential \
+    pkg-config \
+    curl \
+    netcat-traditional \
+    # Audio
+    libasound2-dev \
+    libportaudio2 \
+    portaudio19-dev \
+    alsa-utils \
+    ffmpeg \
+    # ---(UI/Video) ---
     libgl1 \
     libglib2.0-0 \
     libsm6 \
     libxext6 \
     libxrender-dev \
-    ffmpeg \
-    #from old icare dockerfile
-    netcat-traditional \
-    libpq-dev \
     libgtk2.0-dev \
     libxcb-xinerama0 \
-    pkg-config \
     libgl1-mesa-glx \
-    curl \
+    # --- Database (Postgres) ---
+    libpq-dev \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
