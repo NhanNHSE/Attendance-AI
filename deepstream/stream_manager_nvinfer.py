@@ -18,6 +18,7 @@ Features:
 import sys
 import os
 import json
+import math
 import base64
 import time
 import threading
@@ -116,21 +117,10 @@ class CameraManager:
     
     def load_cameras(self) -> List[CameraConfig]:
         """Load cameras from API with fallback to config file"""
-        cameras = []
-        
-        # Try API first
-        try:
-            cameras = self._fetch_from_api()
-            logger.info(f"[OK] Loaded {len(cameras)} cameras from API")
-        except Exception as e:
-            logger.warning(f"[WARNING] API fetch failed: {e}")
-            
-            # Fallback to local config
-            try:
-                cameras = self._load_from_file()
-                logger.info(f"[OK] Loaded {len(cameras)} cameras from config file")
-            except Exception as e2:
-                logger.error(f"[ERROR] Config file load failed: {e2}")
+        # HARDCODED FOR DEBUGGING: Always load from file
+        logger.info(f"[DEBUG] Forcing load from local file: {self.config_file}")
+        cameras = self._load_from_file()
+        logger.info(f"[OK] Loaded {len(cameras)} cameras from config file")
         
         with self._lock:
             self.cameras = {c.id: c for c in cameras}
@@ -238,6 +228,12 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
     if not PYDS_AVAILABLE:
         return Gst.PadProbeReturn.OK
     
+    # Log progress every 100 frames
+    frame_count_metric = metrics.get_counter('total_frames')
+    if frame_count_metric > 0 and frame_count_metric % 100 == 0:
+        logger.info(f"[PROGRESS] Processed {frame_count_metric} frames, "
+                  f"queue size: {detection_queue.qsize()}")
+
     gst_buffer = info.get_buffer()
     if not gst_buffer:
         return Gst.PadProbeReturn.OK
@@ -594,8 +590,13 @@ class DeepStreamNvinferPipeline:
                 sinkpad = streammux.get_request_pad(f"sink_{idx}")
                 
                 if srcpad and sinkpad:
-                    srcpad.link(sinkpad)
-                    logger.info(f"[OK] Added camera {camera.id}: {camera.name}")
+                    ret = srcpad.link(sinkpad)
+                    if ret == Gst.PadLinkReturn.OK:
+                        logger.info(f"[OK] Camera {camera.id} ({camera.name}) linked to streammux sink_{idx}")
+                    else:
+                        logger.error(f"[ERROR] Camera {camera.id} link FAILED: {ret}")
+                else:
+                    logger.error(f"[ERROR] Camera {camera.id}: srcpad={srcpad}, sinkpad={sinkpad}")
         
         # Create nvinfer for face detection
         pgie = self._create_element("nvinfer", "primary-inference")
@@ -617,10 +618,29 @@ class DeepStreamNvinferPipeline:
         logger.info("[OK] nvtracker (NvDCF) added for multi-object tracking")
         
         # ============================================================
-        # Video Converter (trước OSD)
+        # Video Converter (To RGBA for Face Extraction)
         # ============================================================
         nvvidconv = self._create_element("nvvideoconvert", "convertor")
         self.pipeline.add(nvvidconv)
+
+        # Force RGBA for Face Extraction & OSD
+        caps_rgba = self._create_element("capsfilter", "caps-rgba")
+        caps_rgba.set_property("caps", Gst.Caps.from_string("video/x-raw(memory:NVMM), format=RGBA"))
+        self.pipeline.add(caps_rgba)
+        
+        # ============================================================
+        # Tiler (Composite 3 streams into 1 grid)
+        # ============================================================
+        tiler = self._create_element("nvmultistreamtiler", "tiler")
+        tiler_rows = int(math.sqrt(len(self.cameras)))
+        tiler_cols = int(math.ceil(len(self.cameras) / tiler_rows))
+        tiler.set_property("rows", tiler_rows)
+        tiler.set_property("columns", tiler_cols)
+        tiler.set_property("width", 1280)
+        tiler.set_property("height", 720)
+        tiler.set_property("gpu-id", 0)
+        self.pipeline.add(tiler)
+        logger.info(f"[OK] Added tiler ({tiler_rows}x{tiler_cols})")
         
         # ============================================================
         # OSD - On Screen Display (vẽ bounding boxes)
@@ -644,7 +664,7 @@ class DeepStreamNvinferPipeline:
         
         # H264 Encoder
         encoder = self._create_element("nvv4l2h264enc", "encoder")
-        encoder.set_property("bitrate", 2000000)
+        encoder.set_property("bitrate", 4000000)  # Tăng bitrate cho 3 cams
         self.pipeline.add(encoder)
         
         # RTP Payloader
@@ -658,7 +678,7 @@ class DeepStreamNvinferPipeline:
         udpsink.set_property("port", 5400)
         udpsink.set_property("sync", 0)
         udpsink.set_property("async", 0)
-        udpsink.set_property("buffer-size", 524288)  # Tăng buffer
+        udpsink.set_property("buffer-size", 5242880)  # Tăng buffer x10
         self.pipeline.add(udpsink)
         
         # ============================================================
@@ -667,17 +687,39 @@ class DeepStreamNvinferPipeline:
         streammux.link(pgie)
         pgie.link(tracker)
         tracker.link(nvvidconv)
-        nvvidconv.link(nvosd)
+        nvvidconv.link(caps_rgba)
+        caps_rgba.link(tiler)
+        tiler.link(nvosd)
         nvosd.link(converter_postosd)
         converter_postosd.link(caps)
         caps.link(encoder)
         encoder.link(rtppay)
         rtppay.link(udpsink)
         
-        # Add probe to tracker src pad (after tracking)
-        tracker_src_pad = tracker.get_static_pad("src")
-        if tracker_src_pad:
-            tracker_src_pad.add_probe(
+        # DEBUG: Add probe after streammux to verify frames are being muxed
+        def debug_mux_probe(pad, info):
+            logger.debug("[DEBUG] Frame passed through STREAMMUX!")
+            return Gst.PadProbeReturn.OK
+        
+        mux_src_pad = streammux.get_static_pad("src")
+        if mux_src_pad:
+            mux_src_pad.add_probe(Gst.PadProbeType.BUFFER, debug_mux_probe)
+            logger.info("[DEBUG] Probe attached to streammux src pad")
+        
+        # DEBUG: Add probe after nvinfer to verify inference is working
+        def debug_infer_probe(pad, info):
+            logger.debug("[DEBUG] Frame passed through NVINFER!")
+            return Gst.PadProbeReturn.OK
+        
+        pgie_src_pad = pgie.get_static_pad("src")
+        if pgie_src_pad:
+            pgie_src_pad.add_probe(Gst.PadProbeType.BUFFER, debug_infer_probe)
+            logger.info("[DEBUG] Probe attached to nvinfer src pad")
+        
+        # Add probe to tiler sink pad (where format is RGBA and frames are still separate)
+        tiler_sink_pad = tiler.get_static_pad("sink")
+        if tiler_sink_pad:
+            tiler_sink_pad.add_probe(
                 Gst.PadProbeType.BUFFER,
                 osd_sink_pad_buffer_probe,
                 {
@@ -686,7 +728,7 @@ class DeepStreamNvinferPipeline:
                     "last_track_update": self._last_track_update
                 }
             )
-            logger.info("[OK] Probe attached to tracker for face extraction with track IDs")
+            logger.info("[OK] Probe attached to tiler sink pad (RGBA/Batch) for face extraction")
         
         # Start RTSP Server
         self._start_rtsp_server()
@@ -714,25 +756,79 @@ class DeepStreamNvinferPipeline:
             logger.warning(f"[WARNING] Could not start RTSP server: {e}")
     
     def _create_source_bin(self, index: int, camera: CameraConfig) -> Optional[Gst.Bin]:
-        """Create a source bin for an RTSP camera using nvurisrcbin"""
+        """Create a robust source bin: uridecodebin -> nvvideoconvert -> capsfilter"""
+        logger.info(f"[CAMERA-{index}] Creating source bin...")
+        logger.info(f"  URL: {camera.rtsp_url}")
+        
         bin_name = f"source-bin-{index}"
         source_bin = Gst.Bin.new(bin_name)
         
-        # Use nvurisrcbin - tối ưu cho DeepStream và compatible với nhiều cameras
-        uri_src = self._create_element("nvurisrcbin", f"uri-src-{index}")
-        uri_src.set_property("uri", camera.rtsp_url)
-        uri_src.set_property("latency", RTSP_LATENCY)
-        uri_src.set_property("cudadec-memtype", 0)  # NVBUF_MEM_DEFAULT
+        # 1. URI Decode Bin
+        uri_decode = self._create_element("uridecodebin", f"uri-decode-{index}")
+        uri_decode.set_property("uri", camera.rtsp_url)
         
-        source_bin.add(uri_src)
+        # Configure internal rtspsrc to force TCP
+        def on_source_setup(element, source):
+            if source.get_factory().get_name() == "rtspsrc":
+                source.set_property("protocols", 4) # TCP
+                source.set_property("latency", RTSP_LATENCY)
+                source.set_property("drop-on-latency", True)
         
-        # Callback để tạo ghost pad khi source sẵn sàng
-        def on_pad_added(src, pad, bin=source_bin):
-            if pad.get_name().startswith("src"):
-                ghost_pad = Gst.GhostPad.new("src", pad)
-                bin.add_pad(ghost_pad)
+        uri_decode.connect("source-setup", on_source_setup)
         
-        uri_src.connect("pad-added", on_pad_added)
+        # 2. Converter & Caps (To ensure NVMM memory for nvstreammux)
+        nvvidconv = self._create_element("nvvideoconvert", f"nvvidconv-{index}")
+        capsfilt = self._create_element("capsfilter", f"capsfilt-{index}")
+        caps = Gst.Caps.from_string("video/x-raw(memory:NVMM)")
+        capsfilt.set_property("caps", caps)
+        
+        source_bin.add(uri_decode)
+        source_bin.add(nvvidconv)
+        source_bin.add(capsfilt)
+        
+        # Link: nvvidconv -> capsfilt
+        nvvidconv.link(capsfilt)
+        
+        # Create ghost pad for the BIN from capsfilter src
+        # We do this upfront? No, capsfilter src is static.
+        bin_pad = capsfilt.get_static_pad("src")
+        if not bin_pad:
+            logger.error(f"[CAMERA-{index}] Failed to get capsfilter src pad")
+            return None
+            
+        ghost_pad = Gst.GhostPad.new("src", bin_pad)
+        source_bin.add_pad(ghost_pad)
+        
+        # DEBUG: Add probe to verify frames are flowing through source bin
+        def debug_src_probe(pad, info, idx=index):
+            logger.debug(f"[CAMERA-{idx}] Frame passing through source bin!")
+            return Gst.PadProbeReturn.OK
+        bin_pad.add_probe(Gst.PadProbeType.BUFFER, debug_src_probe)
+        
+        # Dynamic Link: uridecodebin -> nvvidconv
+        def on_pad_added(src, pad, target=nvvidconv):
+            name = pad.get_name()
+            logger.info(f"[CAMERA-{index}] uridecodebin pad added: {name}")
+            
+            # Check caps
+            caps = pad.get_current_caps()
+            if not caps: return
+            media_type = caps.get_structure(0).get_name()
+            
+            if media_type.startswith("video"):
+                # Link to nvvideoconvert sink
+                sink_pad = target.get_static_pad("sink")
+                if sink_pad.is_linked():
+                    return # Already linked
+                
+                ret = pad.link(sink_pad)
+                if ret == Gst.PadLinkReturn.OK:
+                    logger.info(f"[CAMERA-{index}] ✓ Linked video pad to converter")
+                    metrics.increment(f'camera_{index}_connected')
+                else:
+                    logger.error(f"[CAMERA-{index}] ✗ Failed to link pad: {ret}")
+
+        uri_decode.connect("pad-added", on_pad_added)
         
         return source_bin
     
@@ -762,7 +858,7 @@ class DeepStreamNvinferPipeline:
         return True
     
     def start(self):
-        """Start the pipeline"""
+        """Start the pipeline with health monitoring"""
         if not self.pipeline:
             self.build_pipeline()
         
@@ -772,20 +868,58 @@ class DeepStreamNvinferPipeline:
         bus.connect("message", self._on_bus_message)
         
         # Start pipeline
+        logger.info("[PIPELINE] Setting state to PLAYING...")
         ret = self.pipeline.set_state(Gst.State.PLAYING)
         if ret == Gst.StateChangeReturn.FAILURE:
-            logger.error("Failed to start pipeline")
+            logger.error("[PIPELINE] ✗ Failed to start pipeline")
             return False
         
         self.is_running = True
-        logger.info("[START] Pipeline started")
+        logger.info("[PIPELINE] ✓ State changed to PLAYING")
+
+        # Health check timer
+        last_frame_count = [0]  # Use list to allow modification in closure
+        
+        def check_pipeline_health():
+            if not self.is_running:
+                return False  # Stop timer
+            
+            frame_count = metrics.get_counter('total_frames')
+            detection_count = metrics.get_counter('total_detections')
+            queue_size = detection_queue.qsize()
+            
+            # Calculate FPS
+            frames_delta = frame_count - last_frame_count[0]
+            fps = frames_delta / 10.0  # 10 second interval
+            last_frame_count[0] = frame_count
+            
+            logger.info(
+                f"[HEALTH] Frames: {frame_count} (+{frames_delta}/10s = {fps:.1f} fps), "
+                f"Detections: {detection_count}, Queue: {queue_size}"
+            )
+            
+            # Warning if no frames processed
+            if frame_count == 0:
+                logger.warning("[HEALTH] ⚠ No frames processed yet! Check camera connection.")
+            
+            return True  # Continue timer
+        
+        # Check health mỗi 10 giây
+        GLib.timeout_add_seconds(10, check_pipeline_health)
+        logger.info("[PIPELINE] Health monitor started (10s interval)")
         
         # Run main loop
+        logger.info("[PIPELINE] Starting main loop...")
+        logger.info("=" * 70)
+        logger.info("Pipeline is RUNNING. Press Ctrl+C to stop.")
+        logger.info("Monitor RTSP output: ffplay rtsp://localhost:8554/ds-output")
+        logger.info("=" * 70)
+        
         self.loop = GLib.MainLoop()
         try:
             self.loop.run()
         except KeyboardInterrupt:
-            pass
+            logger.info("\n[PIPELINE] Interrupted by user (Ctrl+C)")
         
         return True
     
