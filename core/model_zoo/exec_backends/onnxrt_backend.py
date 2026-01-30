@@ -121,7 +121,12 @@ class Arcface(BaseArcFace):
 class FaceGenderage(BaseFaceGenderAge):
 
     def __init__(self, rec_name='./models/onnx/genderage_v1/genderage_v1.onnx', outputs=None, **kwargs):
-        self.rec_model = onnxruntime.InferenceSession(rec_name)
+        # Configure session options to avoid thread affinity issues on ARM/Jetson
+        sess_options = onnxruntime.SessionOptions()
+        sess_options.intra_op_num_threads = 4
+        sess_options.inter_op_num_threads = 4
+        
+        self.rec_model = onnxruntime.InferenceSession(rec_name, sess_options)
         self.input = self.rec_model.get_inputs()[0]
         if outputs is None:
             outputs = [e.name for e in self.rec_model.get_outputs()]
@@ -162,7 +167,12 @@ class FaceGenderage(BaseFaceGenderAge):
 class MaskDetection(BaseMaskDetection):
 
     def __init__(self, rec_name='./models/onnx/genderage_v1/genderage_v1.onnx', outputs=None, **kwargs):
-        self.rec_model = onnxruntime.InferenceSession(rec_name)
+        # Configure session options to avoid thread affinity issues on ARM/Jetson
+        sess_options = onnxruntime.SessionOptions()
+        sess_options.intra_op_num_threads = 4
+        sess_options.inter_op_num_threads = 4
+        
+        self.rec_model = onnxruntime.InferenceSession(rec_name, sess_options)
         self.input = self.rec_model.get_inputs()[0]
         if outputs is None:
             outputs = [e.name for e in self.rec_model.get_outputs()]
@@ -195,7 +205,12 @@ class MaskDetection(BaseMaskDetection):
 
 class DetectorInfer(BaseDetectorInfer):
     def __init__(self, model: str ='./models/onnx/centerface/centerface.onnx', output_order=None, **kwargs) -> None:
-        self.rec_model = onnxruntime.InferenceSession(model)
+        # Configure session options to avoid thread affinity issues on ARM/Jetson
+        sess_options = onnxruntime.SessionOptions()
+        sess_options.intra_op_num_threads = 4
+        sess_options.inter_op_num_threads = 4
+        
+        self.rec_model = onnxruntime.InferenceSession(model, sess_options)
         logger.info('Detector started')
         self.input = self.rec_model.get_inputs()[0]
         self.input_dtype = self.input.type
