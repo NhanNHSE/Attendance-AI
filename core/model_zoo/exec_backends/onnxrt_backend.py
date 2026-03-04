@@ -10,13 +10,8 @@ from logger import logger
 
 class Arcface(BaseArcFace):
     def __init__(self, rec_name='./models/onnx/arcface_r100_v1/arcface_r100_v1.onnx', input_mean = 0., input_std = 1., swapRB=True, **kwargs):
-        # Configure session options to avoid thread affinity issues on ARM/Jetson
-        sess_options = onnxruntime.SessionOptions()
-        sess_options.intra_op_num_threads = 4
-        sess_options.inter_op_num_threads = 4
-        
-        self.rec_model = onnxruntime.InferenceSession(rec_name, sess_options)
-        self.input_mean = input_mean
+        self.rec_model = onnxruntime.InferenceSession(rec_name)
+        self.input_mean =input_mean
         self.input_std = input_std
         self.swapRB = swapRB
         self.outputs = [e.name for e in self.rec_model.get_outputs()]
@@ -121,12 +116,7 @@ class Arcface(BaseArcFace):
 class FaceGenderage(BaseFaceGenderAge):
 
     def __init__(self, rec_name='./models/onnx/genderage_v1/genderage_v1.onnx', outputs=None, **kwargs):
-        # Configure session options to avoid thread affinity issues on ARM/Jetson
-        sess_options = onnxruntime.SessionOptions()
-        sess_options.intra_op_num_threads = 4
-        sess_options.inter_op_num_threads = 4
-        
-        self.rec_model = onnxruntime.InferenceSession(rec_name, sess_options)
+        self.rec_model = onnxruntime.InferenceSession(rec_name)
         self.input = self.rec_model.get_inputs()[0]
         if outputs is None:
             outputs = [e.name for e in self.rec_model.get_outputs()]
@@ -167,12 +157,7 @@ class FaceGenderage(BaseFaceGenderAge):
 class MaskDetection(BaseMaskDetection):
 
     def __init__(self, rec_name='./models/onnx/genderage_v1/genderage_v1.onnx', outputs=None, **kwargs):
-        # Configure session options to avoid thread affinity issues on ARM/Jetson
-        sess_options = onnxruntime.SessionOptions()
-        sess_options.intra_op_num_threads = 4
-        sess_options.inter_op_num_threads = 4
-        
-        self.rec_model = onnxruntime.InferenceSession(rec_name, sess_options)
+        self.rec_model = onnxruntime.InferenceSession(rec_name)
         self.input = self.rec_model.get_inputs()[0]
         if outputs is None:
             outputs = [e.name for e in self.rec_model.get_outputs()]
@@ -205,12 +190,7 @@ class MaskDetection(BaseMaskDetection):
 
 class DetectorInfer(BaseDetectorInfer):
     def __init__(self, model: str ='./models/onnx/centerface/centerface.onnx', output_order=None, **kwargs) -> None:
-        # Configure session options to avoid thread affinity issues on ARM/Jetson
-        sess_options = onnxruntime.SessionOptions()
-        sess_options.intra_op_num_threads = 4
-        sess_options.inter_op_num_threads = 4
-        
-        self.rec_model = onnxruntime.InferenceSession(model, sess_options)
+        self.rec_model = onnxruntime.InferenceSession(model)
         logger.info('Detector started')
         self.input = self.rec_model.get_inputs()[0]
         self.input_dtype = self.input.type

@@ -838,9 +838,19 @@ class DeepStreamNvinferPipeline:
         
         if msg_type == Gst.MessageType.ERROR:
             err, debug = message.parse_error()
-            logger.error(f"Pipeline error: {err.message}")
+            src_name = message.src.get_name() if message.src else "unknown"
+            logger.error(f"Pipeline error from '{src_name}': {err.message}")
             logger.debug(f"Debug: {debug}")
-            self.stop()
+            
+            # Check if error is from a source bin (camera disconnect)
+            # Don't stop entire pipeline for camera disconnects
+            if any(keyword in src_name for keyword in ["source", "uridecodebin", "rtspsrc", "src_"]):
+                logger.warning(f"[CAMERA] Source '{src_name}' disconnected. Pipeline continues with other cameras.")
+                logger.warning(f"[CAMERA] Camera may reconnect automatically via uridecodebin.")
+            else:
+                # Fatal error from core pipeline element
+                logger.error(f"[FATAL] Pipeline element '{src_name}' failed. Stopping pipeline.")
+                self.stop()
             
         elif msg_type == Gst.MessageType.WARNING:
             warn, debug = message.parse_warning()
