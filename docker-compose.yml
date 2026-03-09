@@ -63,30 +63,32 @@ services:
   # DeepStream Pipeline Services
   # ===========================================
 
-  # rtsp-server: (DISABLED - deepstream pipeline has built-in RTSP server)
-  # build:
-  #   context: .
-  #   dockerfile: deepstream/Dockerfile
-  # container_name: icare_rtsp_server
-  # runtime: nvidia
-  # networks:
-  #   - icare_network
-  # ports:
-  #   - "8554:8554"
-  # volumes:
-  #   - ./models:/app/models:ro
-  # command: python3 /app/deepstream/rtsp_server.py
-  # restart: unless-stopped
-  # depends_on:
-  #   redis:
-  #     condition: service_healthy
-  # deploy:
-  #   resources:
-  #     reservations:
-  #       devices:
-  #         - driver: nvidia
-  #           count: 1
-  #           capabilities: [ gpu ]
+  # rtsp-server: DISABLED - deepstream pipeline has built-in RTSP server
+  # If you enable this, remove port 8554 from deepstream service
+  # rtsp-server:
+  #   build:
+  #     context: .
+  #     dockerfile: deepstream/Dockerfile
+  #   container_name: icare_rtsp_server
+  #   runtime: nvidia
+  #   networks:
+  #     - icare_network
+  #   ports:
+  #     - "8554:8554"
+  #   volumes:
+  #     - ./models:/app/models:ro
+  #   command: python3 /app/deepstream/rtsp_server.py
+  #   restart: unless-stopped
+  #   depends_on:
+  #     redis:
+  #       condition: service_healthy
+  #   deploy:
+  #     resources:
+  #       reservations:
+  #         devices:
+  #           - driver: nvidia
+  #             count: 1
+  #             capabilities: [ gpu ]
 
   deepstream:
     build:
@@ -98,7 +100,7 @@ services:
     networks:
       - icare_network
     ports:
-      - "8554:8554" # RTSP output
+      - "8554:8554" # Built-in RTSP output
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
@@ -111,6 +113,11 @@ services:
       - ./models:/app/models:rw
       # DeepStream code (for hot-reload during development)
       - ./deepstream:/app/deepstream:rw
+      # Core & Services (needed by AI consumer)
+      - ./core:/app/core:rw
+      - ./services:/app/services:rw
+      # Environment file
+      - ./.env:/app/.env:ro
       # Argus socket for camera access
       - /tmp/argus_socket:/tmp/argus_socket
       # DeepStream cache (engine files, etc)
@@ -157,6 +164,7 @@ services:
       - ./deepstream:/app/deepstream:ro
       - ./core:/app/core:ro
       - ./services:/app/services:ro
+      - ./.env:/app/.env:ro
     # Shared memory for TensorRT
     shm_size: '1gb'
     stdin_open: true
