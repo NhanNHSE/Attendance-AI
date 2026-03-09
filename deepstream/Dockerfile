@@ -58,6 +58,10 @@ RUN pip3 install --no-cache-dir -r /tmp/ds_requirements.txt \
 # Install DeepStream Python bindings (pyds)
 RUN pip3 install --no-cache-dir pyds-ext
 
+# Fix: onnxruntime 1.19+ crashes on Jetson Orin NX (thread affinity bug)
+# Downgrade to 1.17.1 which is stable on both Xavier and Orin
+RUN pip3 install --no-cache-dir --force-reinstall onnxruntime==1.17.1
+
 # ============================================
 # Stage 3: Application
 # ============================================
