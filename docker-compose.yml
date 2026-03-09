@@ -158,6 +158,7 @@ services:
     depends_on:
       - deepstream
 
+
     deploy:
       resources:
         limits:
