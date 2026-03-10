@@ -398,12 +398,19 @@ def extract_face_crop(gst_buffer, frame_meta, x1, y1, x2, y2) -> Optional[bytes]
         # Convert to numpy array
         frame_image = np.array(n_frame, copy=True, order='C')
         
-        # Ensure valid crop coordinates
+        # Ensure valid crop coordinates with padding for better recognition
         h, w = frame_image.shape[:2]
-        x1 = max(0, min(x1, w-1))
-        y1 = max(0, min(y1, h-1))
-        x2 = max(x1+1, min(x2, w))
-        y2 = max(y1+1, min(y2, h))
+        
+        # Add 10% padding around face for better embedding quality
+        face_h = y2 - y1
+        face_w = x2 - x1
+        pad_h = int(face_h * 0.1)
+        pad_w = int(face_w * 0.1)
+        
+        x1 = max(0, x1 - pad_w)
+        y1 = max(0, y1 - pad_h)
+        x2 = min(w, x2 + pad_w)
+        y2 = min(h, y2 + pad_h)
         
         # Crop face
         face = frame_image[y1:y2, x1:x2]

@@ -117,7 +117,14 @@ class RecognitionProcessor:
             embedding = self.rec_model.get_embedding([face_img])
             
             if embedding is not None and len(embedding) > 0:
-                return embedding[0].tolist() if hasattr(embedding[0], 'tolist') else list(embedding[0])
+                emb = embedding[0]
+                # L2 normalize to match registration path
+                # Registration uses: normed_embedding = embedding / norm(embedding)
+                # (see face_model.py process_faces() line 250-251)
+                emb_norm = np.linalg.norm(emb)
+                if emb_norm > 0:
+                    emb = emb / emb_norm
+                return emb.tolist() if hasattr(emb, 'tolist') else list(emb)
             
             return None
             
