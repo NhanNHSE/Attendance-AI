@@ -8,7 +8,7 @@ load_dotenv()
 
 QDRANT_URL = os.getenv('QDRANT_URL', "http://localhost:6333")
 QDRANT_API_KEY = os.getenv('QDRANT_API_KEY', None)
-COLLECTION_NAME = 'face'
+COLLECTION_NAME = 'face-2'
 
 qdrant_client = AsyncQdrantClient(
     url=QDRANT_URL,

@@ -137,8 +137,8 @@ services:
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
-      - QDRANT_URL=192.168.1.40:6333
-      - RECOGNITION_THRESHOLD=0.5
+      - QDRANT_URL=http://192.168.1.40:6333
+      - RECOGNITION_THRESHOLD=0.35
       - CHECKIN_COOLDOWN=60.0
       - INFERENCE_BACKEND=onnx
       - LOG_LEVEL=INFO
@@ -147,7 +147,9 @@ services:
       - ./deepstream:/app/deepstream:ro
       - ./core:/app/core:ro
       - ./services:/app/services:ro
+      - ./logger.py:/app/logger.py:ro
       - ./.env:/app/.env:ro
+      - ./test_faces:/app/test_faces:rw
     # Shared memory for TensorRT
     shm_size: '1gb'
     stdin_open: true
