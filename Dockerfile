@@ -3,12 +3,14 @@ FROM huynnq3/insightface-cuda11:latest
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app \
-    HOME=/home/appuser
+    HOME=/home/appuser \
+    LD_PRELOAD=/usr/lib/aarch64-linux-gnu/libgomp.so.1
 
 USER root
 
 WORKDIR /app
 RUN apt-get update && apt-get install -y bash
+RUN apt python3 install scikit-learn==1.2.2
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     # --- System & Build Tools ---
@@ -33,6 +35,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1-mesa-glx \
     # --- Database (Postgres) ---
     libpq-dev \
+    # OpenMP TLS
+    libgomp1 \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
@@ -42,8 +46,12 @@ COPY ../torch-2.0.0a0+8aa34602.nv23.03-cp38-cp38-linux_aarch64.whl /app/
 
 RUN python3 -m pip uninstall onnxruntime -y    
 
-RUN python3 -m pip install --force-reinstall --no-cache-dir /app/onnxruntime_gpu-1.15.1-cp38-cp38-linux_aarch64.whl 
+RUN pip uninstall -y torch torchvision torchaudio || true && \
+    pip install --no-cache-dir /tmp/torch-2.0.0a0+8aa34602.nv23.03-cp38-cp38-linux_aarch64.whl
+
 RUN python3 -m pip install --force-reinstall --no-cache-dir /app/torch-2.0.0a0+8aa34602.nv23.03-cp38-cp38-linux_aarch64.whl
+RUN pip install --no-cache-dir scikit-learn==1.2.2
+
 COPY . .
 
 COPY requirements.txt .
