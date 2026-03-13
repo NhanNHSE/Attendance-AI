@@ -38,10 +38,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 #install onnxruntime-gpu for python3.8-cuda11    
 COPY ../onnxruntime_gpu-1.15.1-cp38-cp38-linux_aarch64.whl /app/
+COPY ../torch-2.0.0a0+8aa34602.nv23.03-cp38-cp38-linux_aarch64.whl /app/
 
 RUN python3 -m pip uninstall onnxruntime -y    
 
 RUN python3 -m pip install --force-reinstall --no-cache-dir /app/onnxruntime_gpu-1.15.1-cp38-cp38-linux_aarch64.whl 
+RUN python3 -m pip install --force-reinstall --no-cache-dir /app/torch-2.0.0a0+8aa34602.nv23.03-cp38-cp38-linux_aarch64.whl
 COPY . .
 
 COPY requirements.txt .
@@ -55,4 +57,3 @@ RUN addgroup --system appgroup && \
     adduser appuser audio
 
 CMD ["python3", "main.py"]
-
