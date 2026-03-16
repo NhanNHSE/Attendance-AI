@@ -24,6 +24,6 @@ custom-lib-path=nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so
 output-blob-names=output0
 
 [class-attrs-all]
-nms-iou-threshold=0.45
-pre-cluster-threshold=0.1
+nms-iou-threshold=0.7
+pre-cluster-threshold=0.5
 topk=300
