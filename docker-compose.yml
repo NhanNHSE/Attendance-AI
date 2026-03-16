@@ -140,7 +140,7 @@ services:
       - QDRANT_URL=http://192.168.1.40:6333
       - RECOGNITION_THRESHOLD=0.35
       - CHECKIN_COOLDOWN=60.0
-      - INFERENCE_BACKEND=onnx
+      - INFERENCE_BACKEND=trt
       - LOG_LEVEL=INFO
     volumes:
       - ./models:/app/models:ro
