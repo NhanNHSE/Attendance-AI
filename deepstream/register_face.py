@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
 """
-Face Registration Script
-=========================
-Register faces into Qdrant for recognition testing.
+Face Registration Script (Average Embedding)
+==============================================
+Register faces into Qdrant using averaged embeddings.
 
-Steps:
-  1. Ensure Qdrant 'face' collection exists (512-dim, Cosine)
-  2. Load face image(s)
-  3. Detect face & extract embedding via ArcFace w600k_r50
-  4. L2 normalize embedding
-  5. Upsert into Qdrant
+Structure:
+  test_faces/
+    nguyen_van_a/       ← 1 folder = 1 person
+      front.jpg
+      left.jpg
+      right.jpg
+    tran_van_b/
+      photo1.jpg
+      photo2.jpg
+
+Each person's images are averaged into 1 embedding vector.
 
 Usage (inside ai-consumer container):
-  # Register a single face image
-  python3 /app/deepstream/register_face.py --image /app/test_faces/person1.jpg --name "Nguyen Van A"
+  # Register 1 person (folder of images)
+  python3 /app/deepstream/register_face.py --person /app/test_faces/nguyen_van_a
 
-  # Register all images in a folder
-  python3 /app/deepstream/register_face.py --folder /app/test_faces/ --name "Nguyen Van A"
+  # Register all people (scan subfolders)
+  python3 /app/deepstream/register_face.py --all /app/test_faces
+
+  # Register a single image (fallback)
+  python3 /app/deepstream/register_face.py --image /app/test_faces/person.jpg --name "Name"
 
   # List all registered faces
   python3 /app/deepstream/register_face.py --list
@@ -29,7 +37,7 @@ import os
 import sys
 import uuid
 import argparse
-import asyncio
+from datetime import datetime
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -45,41 +53,29 @@ QDRANT_URL = os.getenv("QDRANT_URL", "http://192.168.1.40:6333")
 QDRANT_API_KEY = os.getenv("QDRANT_API_KEY", None)
 COLLECTION_NAME = "face-2"
 EMBEDDING_DIM = 512
+IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.bmp'}
 
 
 def get_qdrant_client():
-    """Create Qdrant client (sync version for simplicity)."""
-    return QdrantClient(
-        url=QDRANT_URL,
-        api_key=QDRANT_API_KEY,
-        timeout=20.0
-    )
+    return QdrantClient(url=QDRANT_URL, api_key=QDRANT_API_KEY, timeout=20.0)
 
 
 def ensure_collection(client):
-    """Create 'face' collection if it doesn't exist."""
-    collections = client.get_collections().collections
-    names = [c.name for c in collections]
-
-    if COLLECTION_NAME in names:
+    collections = [c.name for c in client.get_collections().collections]
+    if COLLECTION_NAME in collections:
         info = client.get_collection(COLLECTION_NAME)
         print(f"  Collection '{COLLECTION_NAME}' exists: {info.points_count} points")
         return
-
     print(f"  Creating collection '{COLLECTION_NAME}' (dim={EMBEDDING_DIM}, Cosine)...")
     client.create_collection(
         collection_name=COLLECTION_NAME,
-        vectors_config=models.VectorParams(
-            size=EMBEDDING_DIM,
-            distance=models.Distance.COSINE
-        )
+        vectors_config=models.VectorParams(size=EMBEDDING_DIM, distance=models.Distance.COSINE)
     )
     print(f"  ✅ Collection created!")
 
 
-def load_recognition_model():
-    """Load ArcFace w600k_r50 for embedding extraction."""
-    print("  Loading w600k_r50 model...")
+def load_model():
+    print("  Loading w600k_r50...")
     from core.model_zoo.exec_backends.onnxrt_backend import Arcface
     model = Arcface(rec_name="./models/onnx/w600k_r50/w600k_r50.onnx")
     model.prepare()
@@ -88,119 +84,171 @@ def load_recognition_model():
 
 
 def extract_embedding(model, image_path):
-    """
-    Extract face embedding from image.
-    Uses simple resize (same as DeepStream path) for consistency.
-    """
+    """Extract L2-normalized embedding from a single image."""
     img = cv2.imread(image_path)
     if img is None:
-        print(f"  ❌ Cannot read image: {image_path}")
+        print(f"    ❌ Cannot read: {image_path}")
         return None
 
-    h, w = img.shape[:2]
-    print(f"  Image: {image_path} ({w}x{h})")
-
-    # Resize to 112x112 (same as DeepStream extract_face_crop)
     face_img = cv2.resize(img, (112, 112))
-
-    # Get embedding
     embedding = model.get_embedding([face_img])
+
     if embedding is None or len(embedding) == 0:
-        print("  ❌ Failed to extract embedding")
+        print(f"    ❌ No embedding: {image_path}")
         return None
 
-    emb = embedding[0]
-
-    # L2 normalize (same as redis_consumer_nvinfer.py)
-    emb_norm = norm(emb)
-    if emb_norm > 0:
-        emb = emb / emb_norm
-
-    print(f"  ✅ Embedding: dim={len(emb)}, norm={norm(emb):.4f}")
-    return emb.tolist()
+    return embedding[0]
 
 
-def register_face(client, model, image_path, name="Unknown"):
-    """Register a single face image into Qdrant."""
-    embedding = extract_embedding(model, image_path)
-    if embedding is None:
+def get_image_files(folder):
+    """Get sorted image files from a folder."""
+    return sorted([
+        f for f in os.listdir(folder)
+        if os.path.splitext(f)[1].lower() in IMAGE_EXTS
+    ])
+
+
+# ============================================
+# Registration Functions
+# ============================================
+def register_person(client, model, folder_path, name=None):
+    """
+    Register 1 person from a folder of images.
+    Averages all embeddings → L2 normalize → 1 vector in Qdrant.
+    """
+    if name is None:
+        name = os.path.basename(folder_path.rstrip("/\\"))
+
+    files = get_image_files(folder_path)
+    if not files:
+        print(f"  ❌ No images in {folder_path}")
         return None
 
+    print(f"\n  👤 {name}: {len(files)} images")
+
+    # Extract all embeddings (raw, before normalization)
+    embeddings = []
+    for f in files:
+        path = os.path.join(folder_path, f)
+        emb = extract_embedding(model, path)
+        if emb is not None:
+            embeddings.append(emb)
+            print(f"    ✅ {f}")
+
+    if not embeddings:
+        print(f"  ❌ No valid embeddings for {name}")
+        return None
+
+    # Average embeddings → L2 normalize
+    avg_emb = np.mean(embeddings, axis=0)
+    avg_emb = avg_emb / norm(avg_emb)
+
+    print(f"  📊 Averaged {len(embeddings)} embeddings → norm={norm(avg_emb):.4f}")
+
+    # Upsert to Qdrant
     point_id = str(uuid.uuid4())
-
     client.upsert(
         collection_name=COLLECTION_NAME,
         points=[
             models.PointStruct(
                 id=point_id,
-                vector=embedding,
+                vector=avg_emb.tolist(),
                 payload={
                     "name": name,
-                    "image": os.path.basename(image_path),
-                    "registered_at": str(
-                        __import__('datetime').datetime.now().isoformat()
-                    )
+                    "num_images": len(embeddings),
+                    "images": [f for f in files[:10]],  # store first 10 filenames
+                    "registered_at": datetime.now().isoformat()
                 }
             )
         ]
     )
-
-    print(f"  ✅ Registered: {name} -> ID: {point_id}")
+    print(f"  ✅ Registered: {name} → ID: {point_id}")
     return point_id
 
 
-def register_folder(client, model, folder_path, name="Unknown"):
-    """Register all images in a folder."""
-    exts = {'.jpg', '.jpeg', '.png', '.bmp'}
-    files = sorted([
-        f for f in os.listdir(folder_path)
-        if os.path.splitext(f)[1].lower() in exts
+def register_all(client, model, root_folder):
+    """Register all people from subfolders."""
+    subdirs = sorted([
+        d for d in os.listdir(root_folder)
+        if os.path.isdir(os.path.join(root_folder, d)) and not d.startswith('.')
     ])
 
-    if not files:
-        print(f"  ❌ No images found in {folder_path}")
+    if not subdirs:
+        print(f"  ❌ No subfolders found in {root_folder}")
+        print(f"  Expected structure: {root_folder}/<person_name>/<images>")
         return
 
-    print(f"  Found {len(files)} images in {folder_path}")
-    ids = []
-    for f in files:
-        path = os.path.join(folder_path, f)
-        pid = register_face(client, model, path, name=name)
-        if pid:
-            ids.append(pid)
+    print(f"  Found {len(subdirs)} people: {', '.join(subdirs)}")
 
-    print(f"\n  ✅ Registered {len(ids)}/{len(files)} faces for '{name}'")
+    results = []
+    for d in subdirs:
+        path = os.path.join(root_folder, d)
+        pid = register_person(client, model, path)
+        if pid:
+            results.append((d, pid))
+
+    print(f"\n{'='*60}")
+    print(f"  Registered {len(results)}/{len(subdirs)} people")
+    for name, pid in results:
+        print(f"    ✅ {name} → {pid}")
+
+
+def register_single_image(client, model, image_path, name="Unknown"):
+    """Register a single image (fallback mode)."""
+    emb = extract_embedding(model, image_path)
+    if emb is None:
+        return None
+
+    # L2 normalize
+    emb = emb / norm(emb)
+
+    point_id = str(uuid.uuid4())
+    client.upsert(
+        collection_name=COLLECTION_NAME,
+        points=[
+            models.PointStruct(
+                id=point_id,
+                vector=emb.tolist(),
+                payload={
+                    "name": name,
+                    "num_images": 1,
+                    "images": [os.path.basename(image_path)],
+                    "registered_at": datetime.now().isoformat()
+                }
+            )
+        ]
+    )
+    print(f"  ✅ Registered: {name} → ID: {point_id}")
+    return point_id
 
 
 def list_faces(client):
-    """List all registered faces in Qdrant."""
+    """List all registered faces."""
     try:
         result = client.scroll(
-            collection_name=COLLECTION_NAME,
-            limit=100,
-            with_payload=True,
-            with_vectors=False
+            collection_name=COLLECTION_NAME, limit=100,
+            with_payload=True, with_vectors=False
         )
         points = result[0]
 
         if not points:
-            print("  No faces registered yet.")
+            print("  No faces registered.")
             return
 
-        print(f"\n  {'ID':<40} {'Name':<20} {'Image':<25} {'Registered At'}")
-        print(f"  {'-'*40} {'-'*20} {'-'*25} {'-'*25}")
+        print(f"\n  {'ID':<38} {'Name':<18} {'Images':<8} {'Registered At'}")
+        print(f"  {'-'*38} {'-'*18} {'-'*8} {'-'*20}")
 
         for p in points:
             pid = str(p.id)[:36]
             name = p.payload.get('name', '?')
-            img = p.payload.get('image', '?')
+            num = p.payload.get('num_images', '?')
             reg = p.payload.get('registered_at', '?')[:19]
-            print(f"  {pid:<40} {name:<20} {img:<25} {reg}")
+            print(f"  {pid:<38} {name:<18} {num:<8} {reg}")
 
-        print(f"\n  Total: {len(points)} faces")
+        print(f"\n  Total: {len(points)} people")
 
     except Exception as e:
-        print(f"  ❌ Error listing faces: {e}")
+        print(f"  ❌ Error: {e}")
 
 
 def delete_face(client, point_id):
@@ -215,56 +263,72 @@ def delete_face(client, point_id):
         print(f"  ❌ Delete failed: {e}")
 
 
+# ============================================
+# Main
+# ============================================
 def main():
-    parser = argparse.ArgumentParser(description="Register faces into Qdrant")
+    parser = argparse.ArgumentParser(
+        description="Register faces into Qdrant (average embedding)",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="""
+Examples:
+  # Register 1 person (folder name = person name)
+  python3 register_face.py --person /app/test_faces/nguyen_van_a
+
+  # Register all subfolders
+  python3 register_face.py --all /app/test_faces
+
+  # Single image
+  python3 register_face.py --image photo.jpg --name "Name"
+        """
+    )
+    parser.add_argument("--person", "-p", help="Path to a person's image folder")
+    parser.add_argument("--all", "-a", help="Path to root folder (scan subfolders)")
     parser.add_argument("--image", "-i", help="Path to a single face image")
-    parser.add_argument("--folder", "-f", help="Path to folder of face images")
-    parser.add_argument("--name", "-n", default="Unknown", help="Name of the person")
-    parser.add_argument("--list", "-l", action="store_true", help="List all registered faces")
-    parser.add_argument("--delete", "-d", help="Delete face by UUID")
+    parser.add_argument("--name", "-n", default=None, help="Person name (default: folder name)")
+    parser.add_argument("--list", "-l", action="store_true", help="List registered faces")
+    parser.add_argument("--delete", "-d", help="Delete by UUID")
     args = parser.parse_args()
 
     print("=" * 60)
-    print("  Face Registration Tool")
+    print("  Face Registration Tool (Average Embedding)")
     print(f"  Qdrant: {QDRANT_URL}")
     print(f"  Collection: {COLLECTION_NAME}")
     print("=" * 60)
 
-    # Connect to Qdrant
-    print("\n[1] Connecting to Qdrant...")
     client = get_qdrant_client()
     ensure_collection(client)
 
-    # Handle commands
     if args.list:
-        print("\n[2] Listing registered faces...")
         list_faces(client)
         return
 
     if args.delete:
-        print(f"\n[2] Deleting face {args.delete}...")
         delete_face(client, args.delete)
         return
 
-    if not args.image and not args.folder:
+    if not args.person and not args.all and not args.image:
         parser.print_help()
-        print("\n  ⚠️  Please specify --image or --folder")
         return
 
     # Load model
-    print("\n[2] Loading recognition model...")
-    model = load_recognition_model()
+    print("\n[1] Loading recognition model...")
+    model = load_model()
 
     # Register
-    if args.image:
-        print(f"\n[3] Registering face from image...")
-        register_face(client, model, args.image, name=args.name)
-    elif args.folder:
-        print(f"\n[3] Registering faces from folder...")
-        register_folder(client, model, args.folder, name=args.name)
+    if args.person:
+        print(f"\n[2] Registering person from folder...")
+        register_person(client, model, args.person, name=args.name)
+    elif args.all:
+        print(f"\n[2] Registering all people from subfolders...")
+        register_all(client, model, args.all)
+    elif args.image:
+        name = args.name or "Unknown"
+        print(f"\n[2] Registering single image...")
+        register_single_image(client, model, args.image, name=name)
 
-    # Show current state
-    print(f"\n[4] Current registered faces:")
+    # Show result
+    print(f"\n[3] Registered faces:")
     list_faces(client)
 
 
