@@ -79,9 +79,9 @@ class RecognitionProcessor:
         
         try:
             if self.backend == "trt":
-                from core.model_zoo.exec_backends.tensorrt_backend import ArcfaceTRT
+                from core.model_zoo.exec_backends.tensorrt_backend import Arcface as ArcfaceTRT
                 self.rec_model = ArcfaceTRT(
-                    engine_path="./models/trt-engines/w600k_r50/w600k_r50.engine"
+                    rec_name="./models/trt-engines/w600k_r50/w600k_r50.engine"
                 )
             else:
                 from core.model_zoo.exec_backends.onnxrt_backend import Arcface
