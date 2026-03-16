@@ -50,6 +50,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger("AIConsumer-nvinfer")
 
+# Suppress noisy httpx/httpcore logs (Qdrant HTTP requests)
+logging.getLogger("httpx").setLevel(logging.WARNING)
+logging.getLogger("httpcore").setLevel(logging.WARNING)
+
 
 # ============================================
 # Recognition-Only Processor
@@ -168,13 +172,12 @@ class CheckinService:
         meeting_id: int,
         confidence: float,
         face_bytes: bytes
-    ) -> Optional[str]:
+    ) -> Optional[dict]:
         """
         Search Qdrant for face matching.
-        DEMO MODE: Only search Qdrant, no database operations.
-        Returns qdrant_uuid if found.
+        Returns dict with name, score, uuid if found.
         """
-        from services.vector_service import search_qdrant
+        from services.vector_service import search_qdrant, qdrant_client, COLLECTION_NAME
         
         # Search Qdrant - returns Tuple[Optional[str], float]
         qdrant_uuid, similarity_score = await search_qdrant(embedding, threshold=RECOGNITION_THRESHOLD)
@@ -186,9 +189,25 @@ class CheckinService:
         if self._check_cooldown(qdrant_uuid, meeting_id):
             return None  # Within cooldown, skip
         
-        # DEMO MODE: Just return the qdrant_uuid with score
-        # In production, this would query DB for delegate info and create attendance log
-        return f"ID:{qdrant_uuid} (score:{similarity_score:.2f})"
+        # Lookup person name from Qdrant payload
+        person_name = "Unknown"
+        try:
+            points = await qdrant_client.retrieve(
+                collection_name=COLLECTION_NAME,
+                ids=[qdrant_uuid],
+                with_payload=True,
+                with_vectors=False
+            )
+            if points and points[0].payload:
+                person_name = points[0].payload.get("name", "Unknown")
+        except Exception as e:
+            logger.debug(f"Failed to lookup name: {e}")
+        
+        return {
+            "name": person_name,
+            "uuid": qdrant_uuid,
+            "score": similarity_score
+        }
 
 
 # ============================================
@@ -304,7 +323,11 @@ async def main():
                 
                 if result:
                     stats.increment('recognized')
-                    logger.info(f"[OK] Camera {camera_id}: {result} checked in!")
+                    logger.info(
+                        f"✅ RECOGNIZED: {result['name']} "
+                        f"(score={result['score']:.2f}) "
+                        f"cam={camera_id} track={track_id}"
+                    )
                 else:
                     stats.increment('unknown')
                     
