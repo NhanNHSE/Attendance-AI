@@ -84,13 +84,58 @@ def load_model():
 
 
 def extract_embedding(model, image_path):
-    """Extract L2-normalized embedding from a single image."""
+    """
+    Extract L2-normalized embedding from a single image.
+    IMPORTANT: Detects face first, then crops only the face region.
+    """
     img = cv2.imread(image_path)
     if img is None:
         print(f"    ❌ Cannot read: {image_path}")
         return None
 
-    face_img = cv2.resize(img, (112, 112))
+    h, w = img.shape[:2]
+
+    # --- Step 1: Detect face ---
+    # Use OpenCV Haar cascade (built-in, no extra deps)
+    cascade_path = cv2.data.haarcascades + 'haarcascade_frontalface_default.xml'
+    face_cascade = cv2.CascadeClassifier(cascade_path)
+
+    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    faces = face_cascade.detectMultiScale(
+        gray,
+        scaleFactor=1.1,
+        minNeighbors=5,
+        minSize=(30, 30)
+    )
+
+    if len(faces) == 0:
+        # Fallback: assume the image IS already a face crop
+        print(f"    ⚠️  No face detected, using full image as crop: {os.path.basename(image_path)}")
+        face_img = cv2.resize(img, (112, 112))
+    else:
+        # Use the largest face
+        if len(faces) > 1:
+            # Pick largest by area
+            areas = [fw * fh for (_, _, fw, fh) in faces]
+            idx = np.argmax(areas)
+            fx, fy, fw, fh = faces[idx]
+            print(f"    ⚠️  {len(faces)} faces found, using largest")
+        else:
+            fx, fy, fw, fh = faces[0]
+
+        # Add 10% padding (same as DeepStream extract_face_crop)
+        pad_w = int(fw * 0.1)
+        pad_h = int(fh * 0.1)
+        x1 = max(0, fx - pad_w)
+        y1 = max(0, fy - pad_h)
+        x2 = min(w, fx + fw + pad_w)
+        y2 = min(h, fy + fh + pad_h)
+
+        face_crop = img[y1:y2, x1:x2]
+        face_img = cv2.resize(face_crop, (112, 112))
+        print(f"    ✅ Face detected: ({x1},{y1})-({x2},{y2}) → 112×112")
+
+    # --- Step 2: Get embedding ---
     embedding = model.get_embedding([face_img])
 
     if embedding is None or len(embedding) == 0:
