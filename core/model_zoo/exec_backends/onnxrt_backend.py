@@ -9,7 +9,7 @@ from logger import logger
 
 
 class Arcface(BaseArcFace):
-    def __init__(self, rec_name='./models/onnx/arcface_r100_v1/arcface_r100_v1.onnx', input_mean = 0., input_std = 1., swapRB=True, **kwargs):
+    def __init__(self, rec_name='./models/onnx/arcface_r100_v1/arcface_r100_v1.onnx', input_mean = 0., input_std = 255., swapRB=True, **kwargs):
         self.rec_model = onnxruntime.InferenceSession(rec_name)
         self.input_mean =input_mean
         self.input_std = input_std

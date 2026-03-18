@@ -1,0 +1,48 @@
+face_realtime/
+├─ CMakeLists.txt
+├─ cmake/
+│  ├─ FindTensorRT.cmake
+│  └─ toolchains/                # tùy chọn, nếu bạn dùng cross-compile
+├─ third_party/
+│  ├─ cnpy/                      # tùy chọn, đọc/ghi .npy (nếu muốn)
+│  └─ spdlog/                    # logging nhanh, tùy chọn
+├─ include/
+│  ├─ app_config.hpp
+│  ├─ capture/capture_gst.hpp
+│  ├─ detect/detector.hpp
+│  ├─ detect/retinaface_trt.hpp  # hoặc yolo_face_trt.hpp
+│  ├─ align/align.hpp
+│  ├─ emb/trt_runner.hpp
+│  ├─ emb/mfn_embedder.hpp
+│  ├─ match/matcher.hpp
+│  ├─ overlay/overlay.hpp
+│  └─ utils/{timers.hpp, cuda_utils.hpp, types.hpp, file_io.hpp}
+├─ src/
+│  ├─ main.cpp
+│  ├─ app_config.cpp
+│  ├─ capture/capture_gst.cpp
+│  ├─ detect/detector.cpp        # interface mặc định trả vector<bbox,5pts,score>
+│  ├─ detect/retinaface_trt.cpp  # triển khai TensorRT cho detector
+│  ├─ align/align.cpp            # five-point similarity transform 112x112 (CUDA/CPU)
+│  ├─ emb/trt_runner.cpp         # nạp .plan, chuẩn bị context, buffers
+│  ├─ emb/mfn_embedder.cpp       # tiền xử lý 112x112, invoke TRT, L2 normalize
+│  ├─ match/matcher.cpp          # x2 + y2 - 2xy, top1, score mapping
+│  ├─ overlay/overlay.cpp        # vẽ bbox, landmarks, tên, điểm
+│  └─ utils/{timers.cpp, cuda_utils.cpp, file_io.cpp}
+├─ weights/
+│  ├─ mobilefacenet.plan         # TensorRT engine của MobileFaceNet
+│  └─ detector.plan              # engine của RetinaFace hoặc YOLO-face
+├─ facebank/
+│  ├─ embeddings.bin             # float32 [N,512] L2-normalized
+│  └─ names.txt                  # N dòng, mỗi dòng một tên. index khớp với embeddings
+├─ assets/
+│  └─ fonts/DejaVuSans.ttf       # để vẽ chữ nếu cần
+├─ config/
+│  └─ app.yaml                   # cấu hình runtime
+├─ scripts/
+│  ├─ build_win.bat
+│  ├─ build_jetson.sh
+│  └─ export_mfn_to_trt.py       # nếu cần tạo .plan từ ONNX
+└─ README.md
+
+tên thư mục third_party dịch sang tiếng việt của nó là "bên thư ba" đặt tên này không có ý nghĩa gì cả

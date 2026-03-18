@@ -16,7 +16,7 @@ class Arcface(BaseArcFace):
     """ArcFace recognition using TensorRT engine."""
 
     def __init__(self, rec_name='./models/trt-engines/w600k_r50/w600k_r50.engine',
-                 input_mean=0., input_std=1., swapRB=True, **kwargs):
+                 input_mean=0., input_std=255., swapRB=True, **kwargs):
         self.engine_path = rec_name
         self.input_mean = input_mean
         self.input_std = input_std
