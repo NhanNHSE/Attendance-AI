@@ -19,4 +19,7 @@ test_speech_injection.py
 check_mic.py
 syntax_note.txt
 
+data_redis_stream/
+tests/
+
 onnxruntime_gpu-1.15.1-cp38-cp38-linux_aarch64.whl

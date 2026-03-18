@@ -73,7 +73,7 @@ app = FastAPI(title="iCare AI Edge Engine", lifespan=lifespan)
 
 app.include_router(stream.router)
 
-@app.get("status")
+@app.get("/status")
 async def get_status():
      return {
         "active_workers": list(camera_manager.workers.keys()),

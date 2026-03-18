@@ -52,7 +52,7 @@ RUN python3 -m pip uninstall -y torch torchvision torchaudio || true && \
     python3 -m pip install --no-cache-dir /app/torch-2.0.0a0+8aa34602.nv23.03-cp38-cp38-linux_aarch64.whl
 
 RUN python3 -m pip install --force-reinstall --no-cache-dir /app/onnxruntime_gpu-1.15.1-cp38-cp38-linux_aarch64.whl
-# RUN python3 -m pip install --no-cache-dir scikit-learn==1.2.2
+RUN python3 -m pip install --no-cache-dir scikit-learn==1.2.2
 
 COPY . .
 

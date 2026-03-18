@@ -50,6 +50,11 @@ class Settings(BaseSettings):
 
     BACKEND_URL: str
 
+    AZURE_OPENAI_API_KEY: str
+    AZURE_OPENAI_ENDPOINT: str
+    AZURE_OPENAI_API_VERSION: str
+    AZURE_GPT4O_DEPLOYMENT: str
+
     models: AIModels = Field(default_factory=AIModels)
     defaults: AIDefaults = Field(default_factory=AIDefaults)
 

@@ -3,6 +3,8 @@ import redis.asyncio as redis
 import httpx
 from minio import Minio
 from qdrant_client import AsyncQdrantClient
+from openai import AsyncAzureOpenAI, AzureOpenAI
+
 from core.config import settings
 from logger import logger
 
@@ -30,6 +32,13 @@ QDRANT_CLIENT = AsyncQdrantClient(
     url=settings.QDRANT_URL,
     api_key=settings.QDRANT_API_KEY,
     timeout=30.0
+)
+
+
+AZURE_CLIENT = AzureOpenAI(
+    api_key=settings.AZURE_OPENAI_API_KEY,
+    azure_endpoint=settings.AZURE_OPENAI_ENDPOINT,
+    api_version=settings.AZURE_OPENAI_API_VERSION,
 )
 
 HTTP_CLIENT = httpx.AsyncClient(timeout=10.0)
