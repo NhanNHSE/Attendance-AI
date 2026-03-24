@@ -84,7 +84,6 @@ services:
       - icare_network
     ports:
       - "8554:8554" # Built-in RTSP output
-      - "8888:8888" # Web stream viewer
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
@@ -135,6 +134,8 @@ services:
     runtime: nvidia
     networks:
       - icare_network
+    ports:
+      - "8888:8888" # Attendance dashboard
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379

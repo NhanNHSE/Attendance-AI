@@ -328,8 +328,26 @@ async def main():
                         f"(score={result['score']:.2f}) "
                         f"cam={camera_id} track={track_id}"
                     )
+                    det_name = result['name']
                 else:
                     stats.increment('unknown')
+                    det_name = "Unknown"
+                
+                # Publish detection to dashboard
+                try:
+                    bbox = payload.get("bbox", {})
+                    detection_event = json.dumps({
+                        "cam_id": camera_id,
+                        "detections": [{
+                            "track_id": track_id,
+                            "name": det_name,
+                            "score": result['score'] if result else 0.0,
+                            "bbox": bbox
+                        }]
+                    })
+                    r.publish("icare:detections", detection_event)
+                except Exception:
+                    pass
                     
             except json.JSONDecodeError:
                 stats.increment('errors')
