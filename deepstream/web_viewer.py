@@ -133,14 +133,15 @@ HTML_PAGE = """
         .stream-container {
             flex: 1;
             display: flex;
-            align-items: center;
+            align-items: flex-start;
             justify-content: center;
             padding: 20px;
             width: 100%;
+            overflow: auto;
         }
         .stream-container img {
-            max-width: 100%;
-            max-height: 85vh;
+            width: 95%;
+            height: auto;
             border-radius: 8px;
             box-shadow: 0 0 40px rgba(0, 210, 255, 0.15);
         }
