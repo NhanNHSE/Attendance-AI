@@ -636,18 +636,18 @@ class DeepStreamNvinferPipeline:
         self.pipeline.add(caps_rgba)
         
         # ============================================================
-        # Tiler (Composite 3 streams into 1 grid)
+        # Tiler (Composite streams into 2x2 grid)
         # ============================================================
         tiler = self._create_element("nvmultistreamtiler", "tiler")
-        tiler_rows = int(math.sqrt(len(self.cameras)))
-        tiler_cols = int(math.ceil(len(self.cameras) / tiler_rows))
+        tiler_rows = 2
+        tiler_cols = 2
         tiler.set_property("rows", tiler_rows)
         tiler.set_property("columns", tiler_cols)
-        tiler.set_property("width", 1280)
-        tiler.set_property("height", 720)
+        tiler.set_property("width", 1920)
+        tiler.set_property("height", 1080)
         tiler.set_property("gpu-id", 0)
         self.pipeline.add(tiler)
-        logger.info(f"[OK] Added tiler ({tiler_rows}x{tiler_cols})")
+        logger.info(f"[OK] Added tiler ({tiler_rows}x{tiler_cols} @ 1920x1080)")
         
         # ============================================================
         # OSD - On Screen Display (vẽ bounding boxes)
