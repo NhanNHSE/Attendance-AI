@@ -315,6 +315,79 @@ def delete_face(client, point_id):
         print(f"  ❌ Delete failed: {e}")
 
 
+def check_embeddings(model, folder_path):
+    """
+    Check pairwise cosine similarity between images in a folder.
+    Helps verify if averaging makes sense.
+    """
+    name = os.path.basename(folder_path.rstrip("/\\"))
+    files = get_image_files(folder_path)
+
+    if len(files) < 2:
+        print(f"  Need at least 2 images to check. Found {len(files)}.")
+        return
+
+    print(f"\n  👤 {name}: checking {len(files)} images...")
+
+    # Extract all embeddings
+    embeddings = {}
+    for f in files:
+        path = os.path.join(folder_path, f)
+        emb = extract_embedding(model, path)
+        if emb is not None:
+            emb = emb / norm(emb)  # L2 normalize
+            embeddings[f] = emb
+
+    if len(embeddings) < 2:
+        print("  ❌ Not enough valid embeddings.")
+        return
+
+    # Pairwise cosine similarity
+    names = list(embeddings.keys())
+    print(f"\n  Pairwise Cosine Similarity:")
+    print(f"  {'':>30}", end="")
+    for n in names:
+        print(f"  {n[:12]:>12}", end="")
+    print()
+
+    all_scores = []
+    for i, n1 in enumerate(names):
+        print(f"  {n1[:30]:>30}", end="")
+        for j, n2 in enumerate(names):
+            score = float(np.dot(embeddings[n1], embeddings[n2]))
+            if i != j:
+                all_scores.append(score)
+            mark = "  ---" if i == j else f"{score:6.3f}"
+            print(f"  {mark:>12}", end="")
+        print()
+
+    # Summary
+    avg = np.mean(all_scores)
+    min_s = np.min(all_scores)
+    max_s = np.max(all_scores)
+
+    print(f"\n  📊 Summary:")
+    print(f"     Average similarity: {avg:.3f}")
+    print(f"     Min: {min_s:.3f} | Max: {max_s:.3f}")
+
+    if avg >= 0.6:
+        print(f"  ✅ Good — averaging will work well")
+    elif avg >= 0.4:
+        print(f"  ⚠️  Moderate — consider better photos or more images")
+    else:
+        print(f"  ❌ Low — images too different, averaging may not work")
+
+
+def check_all_embeddings(model, root_folder):
+    """Check embeddings for all people subfolders."""
+    subdirs = sorted([
+        d for d in os.listdir(root_folder)
+        if os.path.isdir(os.path.join(root_folder, d)) and not d.startswith('.')
+    ])
+    for d in subdirs:
+        check_embeddings(model, os.path.join(root_folder, d))
+
+
 # ============================================
 # Main
 # ============================================
@@ -340,6 +413,7 @@ Examples:
     parser.add_argument("--name", "-n", default=None, help="Person name (default: folder name)")
     parser.add_argument("--list", "-l", action="store_true", help="List registered faces")
     parser.add_argument("--delete", "-d", help="Delete by UUID")
+    parser.add_argument("--check", "-c", help="Check embedding similarity (folder or root)")
     args = parser.parse_args()
 
     print("=" * 60)
@@ -357,6 +431,16 @@ Examples:
 
     if args.delete:
         delete_face(client, args.delete)
+        return
+
+    if args.check:
+        print("\n[1] Loading recognition model...")
+        model = load_model()
+        path = args.check
+        if os.path.isdir(os.path.join(path, os.listdir(path)[0])) if os.listdir(path) else False:
+            check_all_embeddings(model, path)
+        else:
+            check_embeddings(model, path)
         return
 
     if not args.person and not args.all and not args.image:
