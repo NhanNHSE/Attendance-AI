@@ -46,8 +46,9 @@ onnx>=1.14.0
 # Logging
 colorlog>=6.0.0
 
-# Web viewer
+# Web viewer / dashboard
 flask>=3.0.0
+flask-socketio>=5.3.0
 
 # Image processing extras
 scikit-image>=0.21.0
