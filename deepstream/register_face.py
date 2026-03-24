@@ -166,7 +166,7 @@ def get_image_files(folder):
 def register_person(client, model, folder_path, name=None):
     """
     Register 1 person from a folder of images.
-    Averages all embeddings → L2 normalize → 1 vector in Qdrant.
+    Each image → 1 separate vector in Qdrant (multi-point).
     """
     if name is None:
         name = os.path.basename(folder_path.rstrip("/\\"))
@@ -178,44 +178,41 @@ def register_person(client, model, folder_path, name=None):
 
     print(f"\n  👤 {name}: {len(files)} images")
 
-    # Extract all embeddings (raw, before normalization)
-    embeddings = []
+    # Register each image as a separate point
+    point_ids = []
     for f in files:
         path = os.path.join(folder_path, f)
         emb = extract_embedding(model, path)
-        if emb is not None:
-            embeddings.append(emb)
-            print(f"    ✅ {f}")
+        if emb is None:
+            continue
 
-    if not embeddings:
+        # L2 normalize
+        emb = emb / norm(emb)
+
+        point_id = str(uuid.uuid4())
+        client.upsert(
+            collection_name=COLLECTION_NAME,
+            points=[
+                models.PointStruct(
+                    id=point_id,
+                    vector=emb.tolist(),
+                    payload={
+                        "name": name,
+                        "image": f,
+                        "registered_at": datetime.now().isoformat()
+                    }
+                )
+            ]
+        )
+        point_ids.append(point_id)
+        print(f"    ✅ {f} → {point_id[:8]}...")
+
+    if not point_ids:
         print(f"  ❌ No valid embeddings for {name}")
         return None
 
-    # Average embeddings → L2 normalize
-    avg_emb = np.mean(embeddings, axis=0)
-    avg_emb = avg_emb / norm(avg_emb)
-
-    print(f"  📊 Averaged {len(embeddings)} embeddings → norm={norm(avg_emb):.4f}")
-
-    # Upsert to Qdrant
-    point_id = str(uuid.uuid4())
-    client.upsert(
-        collection_name=COLLECTION_NAME,
-        points=[
-            models.PointStruct(
-                id=point_id,
-                vector=avg_emb.tolist(),
-                payload={
-                    "name": name,
-                    "num_images": len(embeddings),
-                    "images": [f for f in files[:10]],  # store first 10 filenames
-                    "registered_at": datetime.now().isoformat()
-                }
-            )
-        ]
-    )
-    print(f"  ✅ Registered: {name} → ID: {point_id}")
-    return point_id
+    print(f"  📊 Registered {len(point_ids)} vectors for {name}")
+    return point_ids
 
 
 def register_all(client, model, root_folder):
