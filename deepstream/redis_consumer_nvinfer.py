@@ -335,14 +335,27 @@ async def main():
                 
                 # Publish detection to dashboard
                 try:
-                    bbox = payload.get("bbox", {})
+                    raw_bbox = payload.get("bbox", [0, 0, 0, 0])
+                    # Convert [x1, y1, x2, y2] → {x, y, w, h}
+                    if isinstance(raw_bbox, (list, tuple)) and len(raw_bbox) >= 4:
+                        bbox_dict = {
+                            "x": raw_bbox[0],
+                            "y": raw_bbox[1],
+                            "w": raw_bbox[2] - raw_bbox[0],
+                            "h": raw_bbox[3] - raw_bbox[1]
+                        }
+                    elif isinstance(raw_bbox, dict):
+                        bbox_dict = raw_bbox
+                    else:
+                        bbox_dict = {"x": 0, "y": 0, "w": 0, "h": 0}
+                    
                     detection_event = json.dumps({
                         "cam_id": camera_id,
                         "detections": [{
                             "track_id": track_id,
                             "name": det_name,
                             "score": result['score'] if result else 0.0,
-                            "bbox": bbox
+                            "bbox": bbox_dict
                         }]
                     })
                     r.publish("icare:detections", detection_event)
