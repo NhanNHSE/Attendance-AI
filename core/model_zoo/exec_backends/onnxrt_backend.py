@@ -6,6 +6,36 @@ import onnxruntime as ort
 from core.model_zoo.exec_backends.base import BaseArcFace, BaseFaceGenderAge, BaseMaskDetection, BaseDetectorInfer
 from logger import logger
 
+# def get_onnx_providers():
+#     available = ort.get_available_providers()
+#     logger.info(f"ONNX Runtime available providers: {available}")
+
+#     providers = []
+
+#     # TensorRT
+#     if "TensorrtExecutionProvider" in available:
+#         logger.info("⚡ Using TensorRTExecutionProvider (Jetson best)")
+#         providers.append("TensorrtExecutionProvider")
+
+#     # CUDA
+#     if "CUDAExecutionProvider" in available:
+#         try:
+#             # test cuda device count
+#             import pycuda.driver as cuda
+#             cuda.init()
+#             if cuda.Device.count() > 0:
+#                 logger.info("CUDA device available, enabling CUDAExecutionProvider")
+#                 providers.append("CUDAExecutionProvider")
+#             else:
+#                 logger.warning("⚠️ CUDA detected but no GPU device usable")
+#         except Exception as e:
+#             logger.warning(f"⚠️ CUDA check failed, skip CUDAExecutionProvider: {e}")
+
+#     # CPU FALLBACK
+#     providers.append("CPUExecutionProvider")
+
+#     return providers
+
 def get_onnx_providers():
     available = ort.get_available_providers()
     logger.info(f"ONNX Runtime available providers: {available}")
@@ -15,12 +45,19 @@ def get_onnx_providers():
     # TensorRT
     if "TensorrtExecutionProvider" in available:
         logger.info("⚡ Using TensorRTExecutionProvider (Jetson best)")
-        providers.append("TensorrtExecutionProvider")
+
+        trt_provider_options = {
+            "trt_engine_cache_enable": True,
+            "trt_engine_cache_path": "/app/models/trt-engines",  # ⚠️ phải mount volume
+            "trt_fp16_enable": True,  # Jetson nên bật
+            "trt_max_workspace_size": 2 << 30,  # 1GB (tùy RAM)
+        }
+
+        providers.append(("TensorrtExecutionProvider", trt_provider_options))
 
     # CUDA
     if "CUDAExecutionProvider" in available:
         try:
-            # test cuda device count
             import pycuda.driver as cuda
             cuda.init()
             if cuda.Device.count() > 0:
@@ -36,9 +73,22 @@ def get_onnx_providers():
 
     return providers
 
+# def create_session(model_path: str) -> ort.InferenceSession:
+#     providers = get_onnx_providers()
+#     return ort.InferenceSession(model_path, providers=providers)
+
 def create_session(model_path: str) -> ort.InferenceSession:
     providers = get_onnx_providers()
-    return ort.InferenceSession(model_path, providers=providers)
+
+    so = ort.SessionOptions()
+    so.log_severity_level = 2  # giảm log spam
+    so.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+
+    return ort.InferenceSession(
+        model_path,
+        sess_options=so,
+        providers=providers
+    )
 
 class Arcface(BaseArcFace):
     def __init__(self, rec_name='./models/onnx/arcface_r100_v1/arcface_r100_v1.onnx', input_mean = 0., input_std = 1., swapRB=True, **kwargs):

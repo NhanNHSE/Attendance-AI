@@ -27,7 +27,7 @@ class AudioRecorder:
         self.format = pyaudio.paInt16
         self.sample_width = 2 # 16 bit
 
-        self.part_duration_sec = 60
+        self.part_duration_sec = 300
         self._queue = asyncio.Queue()
         self._loop = None
 
