@@ -2,12 +2,13 @@
 """
 iCare Attendance Dashboard
 ============================
-Real-time face recognition dashboard with per-camera MJPEG streams,
-detection overlays via SocketIO, and attendance panel.
+Real-time attendance dashboard that reads DeepStream's tiled RTSP output
+(which already has OSD bboxes + tracking IDs drawn) and provides
+an attendance panel via SocketIO detection events.
 
 Usage:
   python3 dashboard.py
-  python3 dashboard.py --port 8888
+  python3 dashboard.py --rtsp rtsp://deepstream:8554/ds-output
 
 Then open: http://<jetson_ip>:8888
 """
@@ -18,12 +19,11 @@ import json
 import time
 import threading
 from datetime import datetime
-from typing import Dict, List, Optional
+from typing import Dict, Optional
 
 from flask import Flask, Response, render_template, jsonify
 from flask_socketio import SocketIO
 import cv2
-import numpy as np
 import redis
 
 # ============================================
@@ -32,10 +32,10 @@ import redis
 REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
 DASHBOARD_PORT = int(os.getenv("DASHBOARD_PORT", "8888"))
-DETECTION_CHANNEL = "icare:detections"  # Redis pubsub channel
+DETECTION_CHANNEL = "icare:detections"
 
-# Camera config
-CAMERAS_JSON = os.path.join(os.path.dirname(__file__), "cameras.json")
+# Default RTSP: DeepStream tiled output (from inside Docker network)
+DEFAULT_RTSP = os.getenv("DS_RTSP_URL", "rtsp://deepstream:8554/ds-output")
 
 # ============================================
 # Flask App
@@ -44,21 +44,20 @@ app = Flask(__name__, template_folder=os.path.join(os.path.dirname(__file__), "t
 app.config['SECRET_KEY'] = 'icare-dashboard-secret'
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
-# ============================================
-# Camera Manager
-# ============================================
-class CameraStream:
-    """Manages a single camera RTSP stream."""
 
-    def __init__(self, cam_id: int, name: str, rtsp_url: str):
-        self.cam_id = cam_id
-        self.name = name
+# ============================================
+# DeepStream Stream Reader
+# ============================================
+class DeepStreamReader:
+    """Reads the single tiled RTSP output from DeepStream (already has OSD bboxes)."""
+
+    def __init__(self, rtsp_url: str):
         self.rtsp_url = rtsp_url
         self.frame = None
         self.lock = threading.Lock()
         self.running = False
-        self.fps = 0.0
         self.connected = False
+        self.fps = 0.0
         self._thread = None
 
     def start(self):
@@ -72,18 +71,18 @@ class CameraStream:
     def _reader(self):
         reconnect_delay = 3
         while self.running:
-            print(f"[CAM-{self.cam_id}] Connecting to {self.rtsp_url}...")
+            print(f"[STREAM] Connecting to {self.rtsp_url}...")
             cap = cv2.VideoCapture(self.rtsp_url, cv2.CAP_FFMPEG)
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
             if not cap.isOpened():
                 self.connected = False
-                print(f"[CAM-{self.cam_id}] Failed. Retry in {reconnect_delay}s...")
+                print(f"[STREAM] Failed to connect. Retry in {reconnect_delay}s...")
                 time.sleep(reconnect_delay)
                 continue
 
             self.connected = True
-            print(f"[CAM-{self.cam_id}] Connected!")
+            print("[STREAM] Connected!")
             frame_count = 0
             fps_time = time.time()
 
@@ -91,7 +90,7 @@ class CameraStream:
                 ret, frame = cap.read()
                 if not ret:
                     self.connected = False
-                    print(f"[CAM-{self.cam_id}] Lost connection.")
+                    print("[STREAM] Connection lost. Reconnecting...")
                     break
 
                 with self.lock:
@@ -100,7 +99,7 @@ class CameraStream:
                 frame_count += 1
                 elapsed = time.time() - fps_time
                 if elapsed >= 3:
-                    self.fps = frame_count / elapsed
+                    self.fps = round(frame_count / elapsed, 1)
                     frame_count = 0
                     fps_time = time.time()
 
@@ -112,37 +111,19 @@ class CameraStream:
             return self.frame.copy() if self.frame is not None else None
 
 
-# Global camera registry
-cameras: Dict[int, CameraStream] = {}
+# Global stream reader
+ds_reader: Optional[DeepStreamReader] = None
+
 # Attendance data
-attendance: Dict[str, dict] = {}  # name → {first_seen, cam_id, last_seen, active}
+attendance: Dict[str, dict] = {}
 attendance_lock = threading.Lock()
-
-
-def load_cameras():
-    """Load cameras from cameras.json."""
-    with open(CAMERAS_JSON, 'r') as f:
-        data = json.load(f)
-
-    for item in data.get("cameras", []):
-        if not item.get("is_active", True):
-            continue
-        cam_id = item["id"]
-        cam = CameraStream(
-            cam_id=cam_id,
-            name=item.get("name", f"Camera {cam_id}"),
-            rtsp_url=item["rtsp_url"]
-        )
-        cameras[cam_id] = cam
-        cam.start()
-        print(f"[INIT] Started camera {cam_id}: {cam.name}")
 
 
 # ============================================
 # Redis Detection Subscriber
 # ============================================
 def redis_subscriber():
-    """Subscribe to detection events from AI Consumer."""
+    """Subscribe to detection events from AI Consumer for attendance list."""
     r = redis.Redis(host=REDIS_HOST, port=REDIS_PORT)
     pubsub = r.pubsub()
     pubsub.subscribe(DETECTION_CHANNEL)
@@ -157,9 +138,9 @@ def redis_subscriber():
             cam_id = data.get("cam_id")
             detections = data.get("detections", [])
 
-            # Emit to all connected browsers
+            # Emit to all connected browsers (for attendance panel)
             socketio.emit("detection_update", {
-                "cam_id": f"cam_{cam_id:02d}" if isinstance(cam_id, int) else cam_id,
+                "cam_id": cam_id,
                 "detections": detections
             })
 
@@ -195,23 +176,19 @@ def redis_subscriber():
 # ============================================
 # MJPEG Generator
 # ============================================
-def generate_mjpeg(cam_id: int):
-    """Generate MJPEG stream for a specific camera."""
-    cam = cameras.get(cam_id)
-    if not cam:
-        return
-
+def generate_mjpeg():
+    """Generate MJPEG stream from DeepStream tiled output."""
     while True:
-        frame = cam.get_frame()
+        frame = ds_reader.get_frame() if ds_reader else None
         if frame is None:
             time.sleep(0.1)
             continue
 
-        # Resize for web
+        # Resize for web (keep aspect ratio, max width 1280)
         h, w = frame.shape[:2]
-        if w > 960:
-            scale = 960 / w
-            frame = cv2.resize(frame, (960, int(h * scale)))
+        if w > 1280:
+            scale = 1280 / w
+            frame = cv2.resize(frame, (1280, int(h * scale)))
 
         ret, jpeg = cv2.imencode('.jpg', frame, [cv2.IMWRITE_JPEG_QUALITY, 75])
         if not ret:
@@ -231,32 +208,24 @@ def generate_mjpeg(cam_id: int):
 # ============================================
 @app.route('/')
 def index():
-    cam_list = [
-        {"id": c.cam_id, "name": c.name}
-        for c in sorted(cameras.values(), key=lambda x: x.cam_id)
-    ]
-    return render_template('dashboard.html', cameras=cam_list)
+    return render_template('dashboard.html')
 
 
-@app.route('/video_feed/<int:cam_id>')
-def video_feed(cam_id):
+@app.route('/video_feed')
+def video_feed():
     return Response(
-        generate_mjpeg(cam_id),
+        generate_mjpeg(),
         mimetype='multipart/x-mixed-replace; boundary=frame'
     )
 
 
-@app.route('/api/cameras')
-def api_cameras():
-    return jsonify([
-        {
-            "id": c.cam_id,
-            "name": c.name,
-            "connected": c.connected,
-            "fps": round(c.fps, 1)
-        }
-        for c in cameras.values()
-    ])
+@app.route('/api/status')
+def api_status():
+    return jsonify({
+        "connected": ds_reader.connected if ds_reader else False,
+        "fps": ds_reader.fps if ds_reader else 0,
+        "rtsp_url": ds_reader.rtsp_url if ds_reader else ""
+    })
 
 
 @app.route('/api/attendance')
@@ -272,7 +241,7 @@ def api_attendance():
 
 @app.route('/health')
 def health():
-    return {'status': 'ok', 'cameras': len(cameras)}
+    return {'status': 'ok'}
 
 
 # ============================================
@@ -281,16 +250,21 @@ def health():
 if __name__ == '__main__':
     import argparse
     parser = argparse.ArgumentParser(description="iCare Attendance Dashboard")
-    parser.add_argument('--port', type=int, default=DASHBOARD_PORT, help='Port (default: 8888)')
+    parser.add_argument('--rtsp', type=str, default=DEFAULT_RTSP,
+                        help='DeepStream RTSP output URL')
+    parser.add_argument('--port', type=int, default=DASHBOARD_PORT,
+                        help='Dashboard web port (default: 8888)')
     args = parser.parse_args()
 
     print("=" * 55)
     print("  iCare Attendance Dashboard")
-    print(f"  Web: http://0.0.0.0:{args.port}")
+    print(f"  RTSP: {args.rtsp}")
+    print(f"  Web:  http://0.0.0.0:{args.port}")
     print("=" * 55)
 
-    # Load cameras
-    load_cameras()
+    # Start DeepStream stream reader
+    ds_reader = DeepStreamReader(args.rtsp)
+    ds_reader.start()
 
     # Start Redis subscriber
     redis_thread = threading.Thread(target=redis_subscriber, daemon=True)

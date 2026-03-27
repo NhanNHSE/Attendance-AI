@@ -39,6 +39,8 @@ RECOGNITION_THRESHOLD = float(os.getenv("RECOGNITION_THRESHOLD", "0.5"))
 CHECKIN_COOLDOWN = float(os.getenv("CHECKIN_COOLDOWN", "60.0"))
 INFERENCE_BACKEND = os.getenv("INFERENCE_BACKEND", "onnx")
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+STREAM_WIDTH = int(os.getenv("STREAM_WIDTH", "1280"))
+STREAM_HEIGHT = int(os.getenv("STREAM_HEIGHT", "720"))
 
 # ============================================
 # Logging
@@ -351,6 +353,8 @@ async def main():
                     
                     detection_event = json.dumps({
                         "cam_id": camera_id,
+                        "frame_width": STREAM_WIDTH,
+                        "frame_height": STREAM_HEIGHT,
                         "detections": [{
                             "track_id": track_id,
                             "name": det_name,
