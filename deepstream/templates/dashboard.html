@@ -34,9 +34,26 @@
             font-weight: 700;
             background: linear-gradient(90deg, #00D4FF, #3a7bd5);
             -webkit-background-clip: text;
+            background-clip: text;
             -webkit-text-fill-color: transparent;
         }
         .header .subtitle { color: #6B7280; font-size: 0.8em; }
+        .conn-status {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            font-size: 12px;
+            color: #6B7280;
+        }
+        .conn-dot {
+            width: 8px; height: 8px;
+            border-radius: 50%;
+            background: #6B7280;
+        }
+        .conn-dot.live {
+            background: #4ADE80;
+            box-shadow: 0 0 6px #4ADE80;
+        }
 
         /* ===== MAIN LAYOUT ===== */
         .main {
@@ -47,70 +64,41 @@
             padding: 12px;
         }
 
-        /* ===== LEFT PANEL — Camera Grid ===== */
-        .cameras-panel {
+        /* ===== LEFT PANEL — Stream ===== */
+        .stream-panel {
             flex: 0 0 70%;
-            display: flex;
-            flex-direction: column;
-        }
-        .cameras-panel .panel-header {
-            color: #9CA3AF;
-            font-size: 0.8em;
-            font-weight: 600;
-            text-transform: uppercase;
-            letter-spacing: 0.5px;
-            margin-bottom: 8px;
-        }
-        .camera-grid {
-            display: grid;
-            gap: 8px;
-            flex: 1;
-        }
-        .camera-cell {
             background: #1E2130;
             border-radius: 8px;
             overflow: hidden;
+            display: flex;
+            align-items: center;
+            justify-content: center;
             position: relative;
         }
-        .camera-cell canvas {
+        .stream-panel img {
             width: 100%;
             height: 100%;
             object-fit: contain;
             display: block;
         }
-        .camera-cell img.stream {
-            width: 100%;
-            height: 100%;
-            object-fit: contain;
-            display: block;
-        }
-        .camera-label {
+        .stream-label {
             position: absolute;
-            top: 8px;
-            left: 8px;
+            top: 10px;
+            left: 10px;
             background: rgba(0,0,0,0.6);
             color: #fff;
             font-size: 11px;
             font-weight: 600;
-            padding: 4px 10px;
+            padding: 4px 12px;
             border-radius: 12px;
             z-index: 2;
         }
-        .camera-overlay {
-            position: absolute;
-            top: 0; left: 0;
-            width: 100%; height: 100%;
-            pointer-events: none;
-            z-index: 1;
-        }
         .no-signal {
-            display: flex;
-            align-items: center;
-            justify-content: center;
             color: #4B5563;
             font-size: 0.9em;
-            height: 100%;
+            text-align: center;
         }
+        .no-signal .icon { font-size: 2em; margin-bottom: 8px; }
 
         /* ===== RIGHT PANEL — Attendance ===== */
         .attendance-panel {
@@ -141,10 +129,7 @@
             padding: 12px 16px;
             border-bottom: 1px solid #2A2D3E;
         }
-        .counter {
-            font-size: 0.85em;
-            font-weight: 600;
-        }
+        .counter { font-size: 0.85em; font-weight: 600; }
         .counter.present { color: #4ADE80; }
         .counter.absent { color: #F87171; }
 
@@ -167,8 +152,7 @@
         .person-row:hover { background: #262938; }
 
         .avatar {
-            width: 36px;
-            height: 36px;
+            width: 36px; height: 36px;
             border-radius: 50%;
             background: #2A2D3E;
             display: flex;
@@ -193,10 +177,7 @@
             gap: 6px;
             margin-top: 2px;
         }
-        .person-time {
-            font-size: 11px;
-            color: #9CA3AF;
-        }
+        .person-time { font-size: 11px; color: #9CA3AF; }
         .person-cam {
             font-size: 10px;
             color: #00D4FF;
@@ -205,8 +186,7 @@
             border-radius: 8px;
         }
         .status-dot {
-            width: 8px;
-            height: 8px;
+            width: 8px; height: 8px;
             border-radius: 50%;
             flex-shrink: 0;
         }
@@ -233,10 +213,6 @@
             border-top: 1px solid #1E2130;
             flex-shrink: 0;
         }
-        .status-bar .cam-tags {
-            display: flex;
-            gap: 8px;
-        }
         .fps-tag {
             background: #1E2130;
             padding: 2px 8px;
@@ -253,21 +229,23 @@
         <h1>iCare AI Edge</h1>
         <div class="subtitle">Attendance Dashboard</div>
     </div>
+    <div class="conn-status">
+        <div class="conn-dot" id="connDot"></div>
+        <span id="connText">Connecting...</span>
+    </div>
 </div>
 
 <!-- MAIN -->
 <div class="main">
-    <!-- LEFT: Camera Grid -->
-    <div class="cameras-panel">
-        <div class="panel-header">Live Cameras</div>
-        <div class="camera-grid" id="cameraGrid">
-            {% for cam in cameras %}
-            <div class="camera-cell" id="cell-{{ cam.id }}">
-                <div class="camera-label">{{ cam.name }}</div>
-                <img class="stream" src="/video_feed/{{ cam.id }}" alt="{{ cam.name }}" />
-                <canvas class="camera-overlay" id="overlay-{{ cam.id }}"></canvas>
-            </div>
-            {% endfor %}
+    <!-- LEFT: DeepStream Tiled Output -->
+    <div class="stream-panel" id="streamPanel">
+        <div class="stream-label">DeepStream Output — 2×2 Grid</div>
+        <img id="streamImg" src="/video_feed" alt="DeepStream Output"
+             onerror="this.style.display='none'; document.getElementById('noSignal').style.display='block';" />
+        <div class="no-signal" id="noSignal" style="display:none;">
+            <div class="icon">📡</div>
+            <div>Waiting for DeepStream stream...</div>
+            <div style="font-size:0.8em; margin-top:4px;">Ensure pipeline is running</div>
         </div>
     </div>
 
@@ -289,9 +267,11 @@
 
 <!-- STATUS BAR -->
 <div class="status-bar">
-    <div id="camCount">{{ cameras|length }} cameras active</div>
+    <div id="streamInfo">DeepStream RTSP</div>
     <div id="clock">--:--:--</div>
-    <div class="cam-tags" id="fpsTags"></div>
+    <div>
+        <span class="fps-tag" id="fpsTag">-- fps</span>
+    </div>
 </div>
 
 <script>
@@ -299,24 +279,6 @@
 // State
 // ============================================
 const attendance = {};
-const totalEnrolled = 0; // Will be updated from backend
-const detections = {}; // cam_id → [{track_id, name, bbox}]
-
-// ============================================
-// Grid Layout
-// ============================================
-function setupGrid() {
-    const grid = document.getElementById('cameraGrid');
-    const count = {{ cameras|length }};
-    if (count <= 1) {
-        grid.style.gridTemplateColumns = '1fr';
-    } else if (count <= 4) {
-        grid.style.gridTemplateColumns = 'repeat(2, 1fr)';
-        grid.style.gridTemplateRows = 'repeat(2, 1fr)';
-    } else {
-        grid.style.gridTemplateColumns = 'repeat(3, 1fr)';
-    }
-}
 
 // ============================================
 // Clock & Date
@@ -343,9 +305,7 @@ function getInitials(name) {
 
 function updateAttendanceUI() {
     const list = document.getElementById('attendanceList');
-    const entries = Object.values(attendance).sort((a, b) => {
-        return b.first_seen_ts - a.first_seen_ts;
-    });
+    const entries = Object.values(attendance).sort((a, b) => b.first_seen_ts - a.first_seen_ts);
 
     if (entries.length === 0) {
         list.innerHTML = '<div class="empty-list">Chưa phát hiện người nào</div>';
@@ -356,8 +316,8 @@ function updateAttendanceUI() {
 
     const now = Date.now() / 1000;
     let activeCount = 0;
-
     let html = '';
+
     for (const p of entries) {
         const isActive = (now - p.last_seen_ts) < 10;
         if (isActive) activeCount++;
@@ -382,115 +342,41 @@ function updateAttendanceUI() {
 }
 
 // ============================================
-// Detection Overlays
+// Stream Status
 // ============================================
-function drawDetections(camId, dets) {
-    const canvas = document.getElementById(`overlay-${camId}`);
-    if (!canvas) return;
-
-    const cell = canvas.parentElement;
-    const img = cell.querySelector('img.stream');
-    if (!img) return;
-
-    // Match canvas size to displayed image
-    canvas.width = img.clientWidth;
-    canvas.height = img.clientHeight;
-
-    const ctx = canvas.getContext('2d');
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    if (!dets || dets.length === 0) return;
-
-    // Scale factor: detection coords are in original frame space
-    // We need to map to displayed size
-    const scaleX = canvas.width / (img.naturalWidth || canvas.width);
-    const scaleY = canvas.height / (img.naturalHeight || canvas.height);
-
-    for (const det of dets) {
-        const bbox = det.bbox;
-        if (!bbox) continue;
-
-        const x = bbox.x * scaleX;
-        const y = bbox.y * scaleY;
-        const w = bbox.w * scaleX;
-        const h = bbox.h * scaleY;
-        const name = det.name || 'Unknown';
-        const isUnknown = name === 'Unknown';
-
-        // BBox
-        ctx.strokeStyle = '#00D4FF';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        roundRect(ctx, x, y, w, h, 4);
-        ctx.stroke();
-
-        // Name tag
-        ctx.font = isUnknown ? 'italic 13px Inter' : 'bold 13px Inter';
-        const textWidth = ctx.measureText(name).width;
-        const tagW = textWidth + 12;
-        const tagH = 22;
-        const tagX = x;
-        const tagY = y - tagH - 4;
-
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.7)';
-        ctx.beginPath();
-        roundRect(ctx, tagX, tagY, tagW, tagH, 4);
-        ctx.fill();
-
-        ctx.fillStyle = '#fff';
-        ctx.fillText(name, tagX + 6, tagY + 15);
-    }
-}
-
-function roundRect(ctx, x, y, w, h, r) {
-    ctx.moveTo(x + r, y);
-    ctx.lineTo(x + w - r, y);
-    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
-    ctx.lineTo(x + w, y + h - r);
-    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-    ctx.lineTo(x + r, y + h);
-    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
-    ctx.lineTo(x, y + r);
-    ctx.quadraticCurveTo(x, y, x + r, y);
-}
-
-// ============================================
-// FPS Tags
-// ============================================
-function updateFPS() {
-    fetch('/api/cameras')
+function updateStatus() {
+    fetch('/api/status')
         .then(r => r.json())
-        .then(cams => {
-            const container = document.getElementById('fpsTags');
-            container.innerHTML = cams.map(c =>
-                `<span class="fps-tag">Cam${String(c.id).padStart(2,'0')}: ${c.fps}fps</span>`
-            ).join('');
+        .then(data => {
+            const dot = document.getElementById('connDot');
+            const text = document.getElementById('connText');
+            const fps = document.getElementById('fpsTag');
+
+            if (data.connected) {
+                dot.classList.add('live');
+                text.textContent = 'Live';
+                text.style.color = '#4ADE80';
+            } else {
+                dot.classList.remove('live');
+                text.textContent = 'Disconnected';
+                text.style.color = '#F87171';
+            }
+            fps.textContent = `${data.fps} fps`;
         })
         .catch(() => {});
 }
 
 // ============================================
-// SocketIO
+// SocketIO — Attendance data only
 // ============================================
 const socket = io();
 
-socket.on('connect', () => {
-    console.log('[WS] Connected');
-});
+socket.on('connect', () => console.log('[WS] Connected'));
 
 socket.on('detection_update', (data) => {
     const camId = data.cam_id;
-    // Parse cam_id: "cam_01" → 1
-    const numId = parseInt(camId.replace('cam_', ''));
-
-    // Store detections
-    detections[numId] = data.detections;
-
-    // Draw overlays
-    drawDetections(numId, data.detections);
-
-    // Update attendance
     const now = Date.now() / 1000;
+
     for (const det of data.detections) {
         if (det.name && det.name !== 'Unknown') {
             if (!attendance[det.name]) {
@@ -499,12 +385,12 @@ socket.on('detection_update', (data) => {
                     name: det.name,
                     first_seen: d.toLocaleTimeString('vi-VN'),
                     first_seen_ts: now,
-                    cam_id: numId,
+                    cam_id: typeof camId === 'number' ? camId : parseInt(camId),
                     last_seen_ts: now
                 };
             } else {
                 attendance[det.name].last_seen_ts = now;
-                attendance[det.name].cam_id = numId;
+                attendance[det.name].cam_id = typeof camId === 'number' ? camId : parseInt(camId);
             }
         }
     }
@@ -514,11 +400,10 @@ socket.on('detection_update', (data) => {
 // ============================================
 // Init
 // ============================================
-setupGrid();
 updateClock();
 setInterval(updateClock, 1000);
-setInterval(updateFPS, 3000);
-setInterval(updateAttendanceUI, 5000); // Refresh active states
+setInterval(updateStatus, 3000);
+setInterval(updateAttendanceUI, 5000);
 </script>
 </body>
 </html>
