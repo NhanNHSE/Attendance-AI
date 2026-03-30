@@ -72,6 +72,9 @@ class DeepStreamReader:
         reconnect_delay = 3
         while self.running:
             print(f"[STREAM] Connecting to {self.rtsp_url}...")
+
+            # Force RTSP over TCP to avoid UDP packet loss
+            os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp"
             cap = cv2.VideoCapture(self.rtsp_url, cv2.CAP_FFMPEG)
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
 
@@ -81,18 +84,29 @@ class DeepStreamReader:
                 time.sleep(reconnect_delay)
                 continue
 
-            self.connected = True
-            print("[STREAM] Connected!")
+            print("[STREAM] Connected! Waiting for first keyframe...")
             frame_count = 0
+            fail_count = 0
             fps_time = time.time()
 
             while self.running:
                 ret, frame = cap.read()
                 if not ret:
-                    self.connected = False
-                    print("[STREAM] Connection lost. Reconnecting...")
-                    break
+                    fail_count += 1
+                    # Tolerate initial H264 PPS errors (up to 60 failed reads)
+                    if fail_count > 60:
+                        self.connected = False
+                        print("[STREAM] Too many decode errors. Reconnecting...")
+                        break
+                    time.sleep(0.05)
+                    continue
 
+                # First successful frame
+                if not self.connected:
+                    self.connected = True
+                    print("[STREAM] ✓ Receiving frames!")
+
+                fail_count = 0
                 with self.lock:
                     self.frame = frame
 
