@@ -150,6 +150,12 @@ python3 /app/deepstream/stream_manager_nvinfer.py
 ```bash
 docker exec -it icare_ai_consumer /bin/bash
 python3 /app/deepstream/redis_consumer_nvinfer.py
+
+python3 /app/deepstream/register_face.py --all /app/test_faces
+
+python3 /app/deepstream/dashboard.py
+http://192.168.1.43:8888
+
 ```
 
 **Expected output:**

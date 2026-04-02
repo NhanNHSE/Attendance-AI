@@ -6,7 +6,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-QDRANT_URL = os.getenv('QDRANT_URL', "http://localhost:6333")
+QDRANT_URL = os.getenv('QDRANT_URL', "http://192.168.1.40:6333")
 QDRANT_API_KEY = os.getenv('QDRANT_API_KEY', None)
 COLLECTION_NAME = 'face-2'
 
