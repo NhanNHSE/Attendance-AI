@@ -40,6 +40,8 @@ services:
         limits:
           memory: 256M
 
+
+
   # ===========================================
   # DeepStream Pipeline Services
   # ===========================================
@@ -88,7 +90,6 @@ services:
       - STREAM_WIDTH=1280
       - STREAM_HEIGHT=720
       - NUM_PUBLISHERS=2
-      - TRACK_UPDATE_INTERVAL=5.0
       - LOG_LEVEL=INFO
     volumes:
       # Models (read-only for production, rw for development)
@@ -140,7 +141,7 @@ services:
       - REDIS_PORT=6379
       - QDRANT_URL=http://192.168.1.40:6333
       - RECOGNITION_THRESHOLD=0.4
-      - CHECKIN_COOLDOWN=120.0
+      - CHECKIN_COOLDOWN=60.0
       - INFERENCE_BACKEND=trt
       - LOG_LEVEL=INFO
     volumes:
@@ -160,6 +161,7 @@ services:
     # Chạy thủ công: docker exec -it icare_ai_consumer python3 /app/deepstream/redis_consumer_nvinfer.py
     depends_on:
       - deepstream
+
 
     deploy:
       resources:
