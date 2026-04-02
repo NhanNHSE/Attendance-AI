@@ -69,11 +69,15 @@ class DeepStreamReader:
         self.running = False
 
     def _reader(self):
+        # Force TCP transport for RTSP (more reliable in Docker networks)
+        os.environ["OPENCV_FFMPEG_CAPTURE_OPTIONS"] = "rtsp_transport;tcp|analyzeduration;1000000|fflags;nobuffer"
         reconnect_delay = 3
         while self.running:
             print(f"[STREAM] Connecting to {self.rtsp_url}...")
             cap = cv2.VideoCapture(self.rtsp_url, cv2.CAP_FFMPEG)
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
+            cap.set(cv2.CAP_PROP_OPEN_TIMEOUT_MSEC, 10000)  # 10s timeout
+            cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, 10000)
 
             if not cap.isOpened():
                 self.connected = False
