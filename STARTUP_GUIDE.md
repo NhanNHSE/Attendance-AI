@@ -2,65 +2,55 @@
 
 ## Environment: Jetson AGX Xavier (JetPack 5.1.3)
 
-## Step 0: Initial System Setup (Fresh Device)
+---
 
-Before cloning the code, ensure your Jetson is ready.
+## Step 0: Initial System Setup (Fresh Device)
 
 ### 1. Maximize Performance
 ```bash
-# Set power mode to MAXN (maximum performance)
 sudo nvpmodel -m 0
 sudo jetson_clocks
 ```
 
 ### 2. Install Docker Compose
-JetPack usually comes with Docker, but not Docker Compose.
 ```bash
-# Install Docker Compose dependencies
 sudo apt-get update
 sudo apt-get install -y libffi-dev python3-pip curl
 
-# Install Docker Compose binary
 sudo curl -L "https://github.com/docker/compose/releases/download/v2.24.1/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
 sudo chmod +x /usr/local/bin/docker-compose
 
-# Add user to docker group (fixes permission denied)
 sudo usermod -aG docker $USER
 newgrp docker
 ```
 
 ### 3. Verify Nvidia Runtime
-Ensure Docker can access the GPU.
 ```bash
-# Check nvidia-container-runtime
 sudo systemctl restart docker
 docker run --rm --runtime nvidia --network host nvcr.io/nvidia/l4t-base:r35.4.1 nvcc --version
 ```
-*Expected output: Cuda compilation tools, release 11.4...*
 
 ---
 
-## Step 1: Clone and Pull Code
+## Step 1: Clone Code
 
 ```bash
-ssh user@jetson_ip
+ssh user@<jetson_ip>
 cd /path/to/icare_ai_edge
-git pull origin dev_ds_2
+git pull origin dev_ds_3
 ```
 
 ---
 
-## Step 2: Build DeepStream-Yolo Parser
+## Step 2: Build DeepStream-Yolo Parser (one-time)
 
 ```bash
-# Clone and build (one-time setup)
 cd ~
 git clone https://github.com/marcoslucianops/DeepStream-Yolo.git
 cd DeepStream-Yolo
 export CUDA_VER=11.4
 make -C nvdsinfer_custom_impl_Yolo
 
-# Copy to project
 mkdir -p /path/to/icare_ai_edge/deepstream/nvinfer/nvdsinfer_custom_impl_Yolo
 cp nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so \
    /path/to/icare_ai_edge/deepstream/nvinfer/nvdsinfer_custom_impl_Yolo/
@@ -68,12 +58,12 @@ cp nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so \
 
 ---
 
-## Step 3: Build TensorRT Engines
+## Step 3: Build TensorRT Engines (one-time)
 
 ```bash
 cd /path/to/icare_ai_edge
 
-# YOLOv11n-face (batch-size=4 for 4 cameras)
+# YOLOv11n-face Detection (batch-size phải >= số camera)
 /usr/src/tensorrt/bin/trtexec \
   --onnx=models/onnx/yolov11n-face/yolov11n-face.onnx \
   --saveEngine=models/onnx/yolov11n-face/yolov11n-face.onnx_b4_gpu0_fp16.engine \
@@ -82,12 +72,14 @@ cd /path/to/icare_ai_edge
   --optShapes=images:4x3x640x640 \
   --maxShapes=images:8x3x640x640
 
-# w600k_r50 (Recognition model)
+# w600k_r50 Recognition
 /usr/src/tensorrt/bin/trtexec \
   --onnx=models/onnx/w600k_r50/w600k_r50.onnx \
   --saveEngine=models/trt-engines/w600k_r50/w600k_r50.engine \
   --fp16
 ```
+
+> ⚠️ Khi thêm camera vượt batch-size, cần build lại engine với batch-size mới.
 
 ---
 
@@ -96,90 +88,136 @@ cd /path/to/icare_ai_edge
 ```bash
 cd /path/to/icare_ai_edge
 
-# Build images
 docker-compose build
-
-# Start infrastructure (Redis, Qdrant, RTSP Server)
 docker-compose up -d
-
-# Verify containers
 docker ps
 ```
 
-**Running containers:**
-- `icare_redis` - Redis message queue
-- `icare_qdrant` - Vector database
-- `icare_rtsp_server` - RTSP output server
-- `icare_deepstream` - DeepStream pipeline (waiting)
-- `icare_ai_consumer` - AI recognition (waiting)
+**Containers sau khi start:**
+| Container | Vai trò | Port |
+|-----------|---------|------|
+| `icare_redis` | Redis message queue + pubsub | 6379 |
+| `icare_deepstream` | DeepStream pipeline (sleep, chạy thủ công) | 8554 (RTSP) |
+| `icare_ai_consumer` | AI recognition + Dashboard (sleep, chạy thủ công) | 8888 (Web) |
+
+> Qdrant Vector DB chạy ngoài Docker tại `http://192.168.1.40:6333`
 
 ---
 
-## Step 5: Run DeepStream (Manual)
+## Step 5: Đăng ký khuôn mặt
 
-### Terminal 1: DeepStream Pipeline (with nvtracker)
+Chuẩn bị thư mục ảnh — mỗi folder con = 1 người:
+```
+test_faces/
+├── NhanNH/
+│   ├── img1.jpg
+│   └── img2.jpg
+├── Son/
+│   └── img1.jpg
+└── DatPQ/
+    └── img1.jpg
+```
+
 ```bash
-docker exec -it icare_deepstream /bin/bash
-python3 /app/deepstream/stream_manager_nvinfer.py
+# Đăng ký tất cả
+docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --all /app/test_faces
+
+# Đăng ký 1 người
+docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --person /app/test_faces/NhanNH
+
+# Xem danh sách đã đăng ký
+docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --list
+
+# Kiểm tra chất lượng embedding
+docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --check /app/test_faces
+
+# Xoá collection và đăng ký lại
+docker exec icare_ai_consumer python3 -c "
+from qdrant_client import QdrantClient
+c = QdrantClient(url='http://192.168.1.40:6333')
+c.delete_collection('face-2')
+print('Deleted face-2')
+"
+docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --all /app/test_faces
 ```
 
-**Expected output:**
+---
+
+## Step 6: Chạy Pipeline (3 terminals)
+
+### Terminal 1: DeepStream Pipeline
+```bash
+docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.py
 ```
-============================================================
-   DeepStream nvinfer Stream Manager
-   YOLOv11n-face Detection + nvtracker Pipeline
-============================================================
 
-+--------------------------------------------------------------+
-|                 iCare DeepStream Configuration               |
-+--------------------------------------------------------------+
-| Redis:      redis:6379 (queue: icare:frames)
-| Video:      1280x720 @ 200ms latency
-| Batch:      4 cameras
-| Tracking:   Update every 10.0s, stale after 60.0s
-+--------------------------------------------------------------+
-
-[OK] Loaded 4 cameras
-[OK] nvtracker (NvDCF) added for multi-object tracking
+Đợi thấy log:
+```
 [OK] Pipeline built with RTSP output: rtsp://localhost:8554/ds-output
-[START] Pipeline started
-[STATS] Probe: frames=4, objects=2, new=2, updated=0, skipped=0, queue=2, active_tracks=2
+[PIPELINE] ✓ State changed to PLAYING
 ```
 
-### Terminal 2: AI Consumer
+### Terminal 2: AI Consumer (sau khi pipeline đã PLAYING)
 ```bash
-docker exec -it icare_ai_consumer /bin/bash
-python3 /app/deepstream/redis_consumer_nvinfer.py
-
-python3 /app/deepstream/register_face.py --all /app/test_faces
-
-python3 /app/deepstream/dashboard.py
-http://192.168.1.43:8888
-
+docker exec -it icare_ai_consumer python3 /app/deepstream/redis_consumer_nvinfer.py
 ```
 
-**Expected output:**
+Đợi thấy log:
 ```
-[START] Initializing recognition model (onnx)...
 [OK] Recognition model initialized!
 [OK] Redis connected
 [AI] Consuming pre-detected faces...
-[NEW] Track 1 from camera 1
-[OK] Camera 1: uuid_12345 checked in!
+```
+
+### Terminal 3: Dashboard (sau khi pipeline đã PLAYING)
+```bash
+docker exec -it icare_ai_consumer python3 /app/deepstream/dashboard.py \
+  --rtsp rtsp://192.168.1.43:8554/ds-output
+```
+
+> ⚠️ **Thứ tự quan trọng:** Pipeline → Consumer → Dashboard. Dashboard cần RTSP stream đã sẵn sàng.
+
+---
+
+## Step 7: Xem kết quả
+
+### Web Dashboard (khuyên dùng)
+Mở browser: `http://192.168.1.43:8888`
+- Bên trái: Video 2×2 grid với bbox + tracking IDs (từ DeepStream OSD)
+- Bên phải: Danh sách điểm danh real-time
+
+### VLC (backup)
+VLC → Media → Network Stream:
+```
+rtsp://192.168.1.43:8554/ds-output
 ```
 
 ---
 
-## Step 6: View Video Output
+## Quản lý Camera
 
-VLC -> Media -> Network Stream:
-```
-rtsp://<jetson_ip>:8554/ds-output
+### Thêm/sửa/xoá camera
+1. Sửa file `deepstream/cameras.json`:
+```json
+{
+    "cameras": [
+        {
+            "id": 1,
+            "name": "Camera 1",
+            "rtsp_url": "rtsp://admin:admin@192.168.1.15:554/unicaststream/1",
+            "meeting_id": 1,
+            "is_active": true
+        }
+    ]
+}
 ```
 
-You will see:
-- Bounding boxes around detected faces
-- Tracking IDs displayed on each face
+2. Cập nhật `batch-size` trong `deepstream/nvinfer/config_infer_primary_yolov11.txt` (phải >= số camera active).
+
+3. Nếu batch-size vượt engine hiện tại → build lại TensorRT engine (Step 3).
+
+4. Restart pipeline (Ctrl+C → chạy lại).
+
+> 💡 Không cần rebuild container. Code được mount volume nên chỉ cần `git pull` + restart.
 
 ---
 
@@ -187,67 +225,45 @@ You will see:
 
 ### Queue Status
 ```bash
-# Check queue length
 docker exec icare_redis redis-cli LLEN icare:frames
-
-# Check active cooldowns
 docker exec icare_redis redis-cli KEYS "cooldown:*" | wc -l
 ```
 
 ### Logs
 ```bash
-# DeepStream logs
-docker logs icare_deepstream -f
-
-# AI Consumer logs  
-docker logs icare_ai_consumer -f
-
-# All logs
-docker-compose logs -f
+docker logs icare_deepstream -f     # DeepStream
+docker logs icare_ai_consumer -f    # AI Consumer
+docker-compose logs -f              # All
 ```
 
-### Performance Metrics
-In DeepStream logs, observe:
-- `new=X` - New tracks (newly appeared persons)
-- `updated=X` - Tracks updated (after 10 second interval)
-- `skipped=X` - Tracks skipped (already cached)
-- `active_tracks=X` - Total active tracks
+### Performance Metrics (trong DeepStream logs)
+- `new=X` — Track mới xuất hiện
+- `updated=X` — Track cập nhật (sau mỗi 10s)
+- `skipped=X` — Track đã cached, bỏ qua
+- `active_tracks=X` — Tổng track đang active
 
 ---
 
-## Configuration
+## Environment Variables
 
-### Camera Config (`deepstream/cameras.json`)
-```json
-{
-  "cameras": [
-    {
-      "id": 1,
-      "name": "Meeting Room Camera",
-      "rtsp_url": "rtsp://admin:password@192.168.1.10:554/stream1",
-      "meeting_id": 1,
-      "is_active": true
-    }
-  ]
-}
-```
-
-### Environment Variables
-
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `REDIS_HOST` | `redis` | Redis server hostname |
-| `RECOGNITION_THRESHOLD` | `0.5` | Face matching threshold |
-| `CHECKIN_COOLDOWN` | `60.0` | Seconds between check-ins |
-| `INFERENCE_BACKEND` | `onnx` | Backend: `onnx` or `trt` |
-| `DEBUG_MODE` | `false` | Enable verbose logging |
-| `TRACK_UPDATE_INTERVAL` | `10.0` | Seconds between track updates |
+| Variable | Container | Default | Mô tả |
+|----------|-----------|---------|-------|
+| `REDIS_HOST` | cả hai | `redis` | Redis server |
+| `STREAM_WIDTH` | deepstream | `1280` | Chiều rộng muxer |
+| `STREAM_HEIGHT` | deepstream | `720` | Chiều cao muxer |
+| `NUM_PUBLISHERS` | deepstream | `2` | Số thread publish Redis |
+| `RECOGNITION_THRESHOLD` | ai-consumer | `0.4` | Ngưỡng similarity Qdrant |
+| `CHECKIN_COOLDOWN` | ai-consumer | `60.0` | Giây giữa các lần check-in |
+| `INFERENCE_BACKEND` | ai-consumer | `trt` | Backend: `onnx` hoặc `trt` |
+| `QDRANT_URL` | ai-consumer | `http://192.168.1.40:6333` | URL Qdrant server |
 
 ---
 
 ## Stop Services
 
 ```bash
+# Ctrl+C trên các terminal đang chạy pipeline/consumer/dashboard
+# Sau đó:
 docker-compose down
 ```
 
@@ -255,36 +271,28 @@ docker-compose down
 
 ## Troubleshooting
 
-### nvtracker Not Working
+### Pipeline crash / NvBufSurface Error
 ```bash
-# Check tracker library exists
-docker exec icare_deepstream ls -la /opt/nvidia/deepstream/deepstream/lib/libnvds_nvmultiobjecttracker.so
+# Tăng shared memory
+# Sửa docker-compose.yml: shm_size: '4gb'
+docker-compose down && docker-compose up -d
 ```
 
-### Pipeline NvBufSurface Error
+### Queue quá tải
 ```bash
-# Increase shared memory
-docker-compose down
-# In docker-compose.yml, increase shm_size: '4gb'
-docker-compose up -d
-```
-
-### Queue Full
-```bash
-# Clear queue
 docker exec icare_redis redis-cli DEL icare:frames
-
-# Clear cooldown cache
 docker exec icare_redis redis-cli KEYS "cooldown:*" | xargs docker exec -i icare_redis redis-cli DEL
 ```
 
-### View Detailed Errors
-Enable debug mode for verbose logging:
+### Dashboard không kết nối RTSP
+- Đảm bảo pipeline đã PLAYING trước khi start Dashboard
+- Thử kill rồi chạy lại: `docker exec icare_ai_consumer pkill -f dashboard.py`
+- Thử đổi RTSP URL: `--rtsp rtsp://deepstream:8554/ds-output`
+
+### nvtracker warnings
+Các log `Unknown param found` từ nvtracker là warning bình thường, không ảnh hưởng hoạt động.
+
+### Debug mode
 ```bash
 docker exec -it icare_deepstream bash -c "DEBUG_MODE=true python3 /app/deepstream/stream_manager_nvinfer.py"
 ```
-
-Error logs include:
-- Error type and message
-- Full stack trace
-- Context information (camera_id, track_id, etc.)

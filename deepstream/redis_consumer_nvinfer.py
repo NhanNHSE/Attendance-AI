@@ -1,17 +1,16 @@
 #!/usr/bin/env python3
 """
-AI Consumer for Pre-detected Faces (nvinfer mode)
-==================================================
-Receives pre-detected and cropped faces from DeepStream nvinfer pipeline.
-Only runs face recognition (w600k_r50) - detection already done.
+AI Consumer for sgie-embedded Faces
+=====================================
+Receives pre-computed embeddings from DeepStream sgie pipeline.
+Only runs Qdrant search + attendance logic.
 
-This is a lightweight version of redis_consumer.py for use with nvinfer pipeline.
+No TensorRT inference needed - embedding already extracted by sgie (w600k_r50).
 """
 
 import os
 import sys
 import json
-import base64
 import time
 import asyncio
 from typing import Optional, Dict, List
@@ -21,7 +20,6 @@ import threading
 
 import redis
 import numpy as np
-import cv2
 from typing import Tuple
 from tenacity import retry, stop_after_attempt, wait_exponential
 
@@ -35,9 +33,8 @@ REDIS_HOST = os.getenv("REDIS_HOST", "localhost")
 REDIS_PORT = int(os.getenv("REDIS_PORT", "6379"))
 REDIS_QUEUE_KEY = os.getenv("REDIS_QUEUE_KEY", "icare:frames")
 
-RECOGNITION_THRESHOLD = float(os.getenv("RECOGNITION_THRESHOLD", "0.5"))
+RECOGNITION_THRESHOLD = float(os.getenv("RECOGNITION_THRESHOLD", "0.4"))
 CHECKIN_COOLDOWN = float(os.getenv("CHECKIN_COOLDOWN", "60.0"))
-INFERENCE_BACKEND = os.getenv("INFERENCE_BACKEND", "onnx")
 LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
 STREAM_WIDTH = int(os.getenv("STREAM_WIDTH", "1280"))
 STREAM_HEIGHT = int(os.getenv("STREAM_HEIGHT", "720"))
@@ -50,93 +47,11 @@ logging.basicConfig(
     format='%(asctime)s [%(levelname)s] %(name)s: %(message)s',
     datefmt='%Y-%m-%d %H:%M:%S'
 )
-logger = logging.getLogger("AIConsumer-nvinfer")
+logger = logging.getLogger("AIConsumer-sgie")
 
-# Suppress noisy httpx/httpcore logs (Qdrant HTTP requests)
+# Suppress noisy httpx/httpcore logs
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
-
-
-# ============================================
-# Recognition-Only Processor
-# ============================================
-class RecognitionProcessor:
-    """
-    Face recognition processor.
-    Uses w600k_r50 model for embedding extraction.
-    Detection is skipped - faces are pre-detected by nvinfer.
-    """
-    
-    def __init__(self, backend: str = "onnx"):
-        self.backend = backend
-        self.rec_model = None
-        self._initialized = False
-    
-    def initialize(self):
-        """Initialize recognition model only"""
-        if self._initialized:
-            return
-        
-        logger.info(f"[START] Initializing recognition model ({self.backend})...")
-        
-        try:
-            if self.backend == "trt":
-                from core.model_zoo.exec_backends.tensorrt_backend import Arcface as ArcfaceTRT
-                self.rec_model = ArcfaceTRT(
-                    rec_name="./models/trt-engines/w600k_r50/w600k_r50.engine"
-                )
-            else:
-                from core.model_zoo.exec_backends.onnxrt_backend import Arcface
-                self.rec_model = Arcface(
-                    rec_name="./models/onnx/w600k_r50/w600k_r50.onnx"
-                )
-            
-            self.rec_model.prepare()
-            self._initialized = True
-            logger.info("[OK] Recognition model initialized!")
-            
-        except Exception as e:
-            logger.error(f"[ERROR] Failed to initialize: {e}")
-            raise
-    
-    def get_embedding(self, face_bytes: bytes) -> Optional[List[float]]:
-        """
-        Extract embedding from pre-cropped face image.
-        Face should be 112x112 from nvinfer pipeline.
-        """
-        if not self._initialized:
-            self.initialize()
-        
-        try:
-            # Decode JPEG
-            nparr = np.frombuffer(face_bytes, np.uint8)
-            face_img = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
-            
-            if face_img is None:
-                return None
-            
-            # Ensure 112x112
-            if face_img.shape[:2] != (112, 112):
-                face_img = cv2.resize(face_img, (112, 112))
-            
-            # Get embedding
-            embedding = self.rec_model.get_embedding([face_img])
-            
-            if embedding is not None and len(embedding) > 0:
-                emb = embedding[0]
-                # L2 normalize to match registration path
-                # Registration uses: normed_embedding = embedding / norm(embedding)
-                # (see face_model.py process_faces() line 250-251)
-                emb_norm = np.linalg.norm(emb)
-                if emb_norm > 0:
-                    emb = emb / emb_norm
-                return emb.tolist() if hasattr(emb, 'tolist') else list(emb)
-            
-            return None
-            
-        except Exception as e:
-            logger.error(f"Embedding error: {e}")
-            return None
 
 
 # ============================================
@@ -154,10 +69,8 @@ class CheckinService:
         Returns True if within cooldown (should skip), False if can proceed.
         """
         cache_key = f"cooldown:{qdrant_uuid}:{meeting_id}"
-        # SETNX returns True if key was set (first time), False if exists
         was_set = self._redis.setnx(cache_key, "1")
         if was_set:
-            # Set TTL for cooldown
             self._redis.expire(cache_key, int(CHECKIN_COOLDOWN))
             return False  # Can proceed
         return True  # Within cooldown, skip
@@ -172,26 +85,24 @@ class CheckinService:
         embedding: List[float],
         camera_id: int,
         meeting_id: int,
-        confidence: float,
-        face_bytes: bytes
+        confidence: float
     ) -> Optional[dict]:
         """
-        Search Qdrant for face matching.
+        Search Qdrant for face matching using pre-computed embedding.
         Returns dict with name, score, uuid if found.
         """
         from services.vector_service import search_qdrant, qdrant_client, COLLECTION_NAME
         
-        # Search Qdrant - returns Tuple[Optional[str], float]
         qdrant_uuid, similarity_score = await search_qdrant(embedding, threshold=RECOGNITION_THRESHOLD)
         
         if not qdrant_uuid:
             return None
         
-        # Check cooldown using Redis atomic operation
+        # Check cooldown
         if self._check_cooldown(qdrant_uuid, meeting_id):
-            return None  # Within cooldown, skip
+            return None
         
-        # Lookup person name from Qdrant payload
+        # Lookup person name
         person_name = "Unknown"
         try:
             points = await qdrant_client.retrieve(
@@ -244,22 +155,15 @@ class Stats:
 # ============================================
 async def main():
     logger.info("=" * 60)
-    logger.info("   AI Consumer (nvinfer mode)")
-    logger.info("   Recognition only - faces pre-detected by DeepStream")
+    logger.info("   AI Consumer (sgie mode)")
+    logger.info("   Embedding pre-computed by DeepStream sgie (w600k_r50)")
+    logger.info("   Only runs: Qdrant search + attendance")
     logger.info("=" * 60)
-    logger.info(f"   Backend: {INFERENCE_BACKEND}")
     logger.info(f"   Threshold: {RECOGNITION_THRESHOLD}")
+    logger.info(f"   Cooldown: {CHECKIN_COOLDOWN}s")
     logger.info("=" * 60)
     
-    # Initialize
-    processor = RecognitionProcessor(backend=INFERENCE_BACKEND)
     stats = Stats()
-    
-    try:
-        processor.initialize()
-    except Exception as e:
-        logger.error(f"[ERROR] Init failed: {e}")
-        return
     
     # Connect Redis
     logger.info(f"Connecting to Redis at {REDIS_HOST}:{REDIS_PORT}...")
@@ -271,10 +175,9 @@ async def main():
         logger.error(f"[ERROR] Redis failed: {e}")
         return
     
-    # Initialize CheckinService with Redis client
     checkin_service = CheckinService(redis_client=r)
     
-    logger.info("[AI] Consuming pre-detected faces...")
+    logger.info("[AI] Consuming pre-computed embeddings...")
     
     last_stats = time.time()
     
@@ -290,37 +193,29 @@ async def main():
             try:
                 payload = json.loads(data)
                 
-                # Check if pre-detected (from nvinfer)
-                pre_detected = payload.get("pre_detected", False)
-                
-                if pre_detected:
-                    # Face already cropped by nvinfer
-                    face_bytes = base64.b64decode(payload["face_b64"])
-                    camera_id = payload["camera_id"]
-                    meeting_id = payload["meeting_id"]
-                    confidence = payload.get("confidence", 0.0)
-                    track_id = payload.get("track_id", 0)
-                    is_new_track = payload.get("is_new_track", True)
-                    
-                    # Log track info for debugging
-                    if is_new_track:
-                        logger.debug(f"[NEW] Track {track_id} from camera {camera_id}")
-                else:
-                    # Legacy format - skip (should use regular consumer)
-                    logger.warning("Received non-nvinfer frame, skipping")
-                    continue
-                
-                # Get embedding
-                embedding = processor.get_embedding(face_bytes)
-                stats.increment('processed')
+                # Read pre-computed embedding from sgie
+                embedding = payload.get("embedding")
+                camera_id = payload.get("camera_id", 0)
+                meeting_id = payload.get("meeting_id", 1)
+                confidence = payload.get("confidence", 0.0)
+                track_id = payload.get("track_id", 0)
+                is_new_track = payload.get("is_new_track", True)
                 
                 if not embedding:
+                    # Legacy format with face_b64 — skip
+                    if payload.get("face_b64"):
+                        logger.warning("Received legacy face_b64 format, skipping (need sgie pipeline)")
                     stats.increment('errors')
                     continue
                 
-                # Check-in
+                stats.increment('processed')
+                
+                if is_new_track:
+                    logger.debug(f"[NEW] Track {track_id} from camera {camera_id}")
+                
+                # Qdrant search
                 result = await checkin_service.process_recognition(
-                    embedding, camera_id, meeting_id, confidence, face_bytes
+                    embedding, camera_id, meeting_id, confidence
                 )
                 
                 if result:
@@ -338,7 +233,6 @@ async def main():
                 # Publish detection to dashboard
                 try:
                     raw_bbox = payload.get("bbox", [0, 0, 0, 0])
-                    # Convert [x1, y1, x2, y2] → {x, y, w, h}
                     if isinstance(raw_bbox, (list, tuple)) and len(raw_bbox) >= 4:
                         bbox_dict = {
                             "x": raw_bbox[0],

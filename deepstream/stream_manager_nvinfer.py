@@ -25,6 +25,7 @@ import threading
 import queue
 import signal
 import asyncio
+import ctypes
 from dataclasses import dataclass, field
 from typing import List, Dict, Optional, Any
 import logging
@@ -91,15 +92,14 @@ class CameraConfig:
 
 @dataclass
 class DetectedFace:
-    """Detected face from nvinfer with tracking info"""
+    """Detected face from nvinfer+sgie with tracking info"""
     camera_id: int
     meeting_id: int
     bbox: tuple  # (x1, y1, x2, y2)
     confidence: float
-    face_crop: bytes  # JPEG encoded face crop
+    embedding: Optional[List[float]] = None  # 512-dim embedding from sgie
     track_id: int = 0  # Tracking ID from nvtracker
     is_new_track: bool = True  # True if this is a newly detected track
-    full_frame: Optional[bytes] = None  # Full frame for evidence
     timestamp: float = field(default_factory=time.time)
 
 
@@ -214,16 +214,56 @@ detection_queue = DetectionQueue()
 
 
 # ============================================
-# nvtracker Probe Callback
+# Embedding Extraction from sgie Tensor Meta
+# ============================================
+def extract_embedding_from_obj(obj_meta) -> Optional[List[float]]:
+    """
+    Extract 512-dim embedding from sgie's output tensor meta.
+    sgie must have output-tensor-meta=1 in config.
+    """
+    try:
+        l_user = obj_meta.obj_user_meta_list
+        while l_user is not None:
+            try:
+                user_meta = pyds.NvDsUserMeta.cast(l_user.data)
+            except StopIteration:
+                break
+            
+            if user_meta.base_meta.meta_type == pyds.NvDsMetaType.NVDSINFER_TENSOR_OUTPUT_META:
+                tensor_meta = pyds.NvDsInferTensorMeta.cast(user_meta.user_meta_data)
+                
+                # Get first output layer (512-dim embedding)
+                layer = pyds.get_nvds_LayerInfo(tensor_meta, 0)
+                ptr = ctypes.cast(pyds.get_ptr(layer.buffer), ctypes.POINTER(ctypes.c_float))
+                embedding = np.ctypeslib.as_array(ptr, shape=(512,)).copy()
+                
+                # L2 normalize (same as registration path)
+                emb_norm = np.linalg.norm(embedding)
+                if emb_norm > 0:
+                    embedding = embedding / emb_norm
+                
+                return embedding.tolist()
+            
+            try:
+                l_user = l_user.next
+            except StopIteration:
+                break
+    except Exception as e:
+        logger.debug(f"Embedding extraction error: {e}")
+    
+    return None
+
+
+# ============================================
+# Probe Callback (after sgie)
 # ============================================
 def osd_sink_pad_buffer_probe(pad, info, u_data):
     """
-    Probe function to extract detection results from nvtracker.
-    Called for each frame after tracking.
+    Probe function to extract embeddings from sgie output.
+    Called for each frame after sgie (w600k_r50) inference.
     
-    Filters based on:
-    - New tracks (is_new_track=True)
-    - Track update interval (re-embed existing tracks periodically)
+    Reads 512-dim embedding directly from GPU tensor meta
+    instead of cropping face + JPEG encoding.
     """
     if not PYDS_AVAILABLE:
         return Gst.PadProbeReturn.OK
@@ -252,6 +292,8 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
     new_tracks = 0
     updated_tracks = 0
     skipped_tracks = 0
+    embedding_ok = 0
+    embedding_fail = 0
     current_time = time.time()
     
     while l_frame is not None:
@@ -302,29 +344,27 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
                 should_update = is_new_track or (time_since_update >= track_update_interval)
                 
                 if should_update:
-                    # Handle confidence - may be -1 if not set properly
+                    # Handle confidence
                     confidence = obj_meta.confidence
                     if confidence < 0:
                         confidence = obj_meta.tracker_confidence if hasattr(obj_meta, 'tracker_confidence') else 0.0
                     
                     rect = obj_meta.rect_params
-                    
-                    # Get bounding box
                     x1 = int(rect.left)
                     y1 = int(rect.top)
                     x2 = int(rect.left + rect.width)
                     y2 = int(rect.top + rect.height)
                     
-                    # Extract face crop
-                    face_crop = extract_face_crop(gst_buffer, frame_meta, x1, y1, x2, y2)
+                    # Extract embedding from sgie tensor output (zero-copy from GPU)
+                    embedding = extract_embedding_from_obj(obj_meta)
                     
-                    if face_crop is not None:
+                    if embedding is not None:
                         detected_face = DetectedFace(
                             camera_id=camera_id,
                             meeting_id=meeting_id,
                             bbox=(x1, y1, x2, y2),
                             confidence=confidence,
-                            face_crop=face_crop,
+                            embedding=embedding,
                             track_id=track_id,
                             is_new_track=is_new_track
                         )
@@ -337,6 +377,9 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
                             new_tracks += 1
                         else:
                             updated_tracks += 1
+                        embedding_ok += 1
+                    else:
+                        embedding_fail += 1
                 else:
                     skipped_tracks += 1
             
@@ -350,7 +393,7 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
         except StopIteration:
             break
     
-    # Clean up old tracks (configurable via TRACK_STALE_TIMEOUT)
+    # Clean up old tracks
     stale_keys = [k for k, v in last_track_update.items() if current_time - v > TRACK_STALE_TIMEOUT]
     for key in stale_keys:
         del last_track_update[key]
@@ -373,6 +416,7 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
         logger.info(
             f"[STATS] Probe: frames={frame_count}, objects={total_objects}, "
             f"new={new_tracks}, updated={updated_tracks}, skipped={skipped_tracks}, "
+            f"emb_ok={embedding_ok}, emb_fail={embedding_fail}, "
             f"queue={detection_queue.qsize()}, active_tracks={len(last_track_update)}"
         )
     
@@ -475,7 +519,7 @@ class RedisPublisher(threading.Thread):
             self._publish_face(detected_face)
     
     def _publish_face(self, face: DetectedFace):
-        """Push detected face to Redis queue"""
+        """Push detected face embedding to Redis queue"""
         try:
             payload = {
                 "camera_id": face.camera_id,
@@ -483,10 +527,9 @@ class RedisPublisher(threading.Thread):
                 "bbox": face.bbox,
                 "confidence": face.confidence,
                 "timestamp": face.timestamp,
-                "face_b64": base64.b64encode(face.face_crop).decode('utf-8'),
-                "pre_detected": True,  # Flag indicating face already detected
-                "track_id": face.track_id,  # Tracking ID from nvtracker
-                "is_new_track": face.is_new_track  # New track or periodic update
+                "embedding": face.embedding,  # 512-dim vector (2KB vs 10-20KB JPEG)
+                "track_id": face.track_id,
+                "is_new_track": face.is_new_track
             }
             
             json_data = json.dumps(payload)
@@ -605,7 +648,7 @@ class DeepStreamNvinferPipeline:
                 else:
                     logger.error(f"[ERROR] Camera {camera.id}: srcpad={srcpad}, sinkpad={sinkpad}")
         
-        # Create nvinfer for face detection
+        # Create nvinfer for face detection (primary)
         pgie = self._create_element("nvinfer", "primary-inference")
         pgie.set_property("config-file-path", self.nvinfer_config)
         self.pipeline.add(pgie)
@@ -619,18 +662,29 @@ class DeepStreamNvinferPipeline:
         tracker.set_property("tracker-width", 640)
         tracker.set_property("tracker-height", 480)
         tracker.set_property("gpu-id", 0)
-        # Note: enable-batch-process property removed - NvDCF handles batch processing via YAML config
         tracker.set_property("display-tracking-id", 1)
         self.pipeline.add(tracker)
         logger.info("[OK] nvtracker (NvDCF) added for multi-object tracking")
         
         # ============================================================
-        # Video Converter (To RGBA for Face Extraction)
+        # sgie - Secondary Inference: w600k_r50 Face Recognition
+        # ============================================================
+        sgie_config = os.path.join(
+            os.path.dirname(__file__),
+            "nvinfer/config_infer_secondary_w600k.txt"
+        )
+        sgie = self._create_element("nvinfer", "secondary-inference")
+        sgie.set_property("config-file-path", sgie_config)
+        self.pipeline.add(sgie)
+        logger.info("[OK] sgie (w600k_r50) added for face recognition")
+        
+        # ============================================================
+        # Video Converter (To RGBA for OSD)
         # ============================================================
         nvvidconv = self._create_element("nvvideoconvert", "convertor")
         self.pipeline.add(nvvidconv)
 
-        # Force RGBA for Face Extraction & OSD
+        # Force RGBA for OSD
         caps_rgba = self._create_element("capsfilter", "caps-rgba")
         caps_rgba.set_property("caps", Gst.Caps.from_string("video/x-raw(memory:NVMM), format=RGBA"))
         self.pipeline.add(caps_rgba)
@@ -658,42 +712,38 @@ class DeepStreamNvinferPipeline:
         self.pipeline.add(nvosd)
         
         # ============================================================
-        # RTSP Output Pipeline (theo Drink-Scan reference)
+        # RTSP Output Pipeline
         # ============================================================
-        # Converter sau OSD
         converter_postosd = self._create_element("nvvideoconvert", "convertor-postosd")
         self.pipeline.add(converter_postosd)
         
-        # Caps filter - I420 format
         caps = self._create_element("capsfilter", "capsfilter")
         caps.set_property("caps", Gst.Caps.from_string("video/x-raw(memory:NVMM), format=I420"))
         self.pipeline.add(caps)
         
-        # H264 Encoder
         encoder = self._create_element("nvv4l2h264enc", "encoder")
-        encoder.set_property("bitrate", 4000000)  # Tăng bitrate cho 3 cams
+        encoder.set_property("bitrate", 4000000)
         self.pipeline.add(encoder)
         
-        # RTP Payloader
         rtppay = self._create_element("rtph264pay", "rtppay")
         rtppay.set_property("config-interval", 1)
         self.pipeline.add(rtppay)
         
-        # UDP Sink
         udpsink = self._create_element("udpsink", "udpsink")
-        udpsink.set_property("host", "127.0.0.1")  # localhost thay vì multicast
+        udpsink.set_property("host", "127.0.0.1")
         udpsink.set_property("port", 5400)
         udpsink.set_property("sync", 0)
         udpsink.set_property("async", 0)
-        udpsink.set_property("buffer-size", 5242880)  # Tăng buffer x10
+        udpsink.set_property("buffer-size", 5242880)
         self.pipeline.add(udpsink)
         
         # ============================================================
-        # Link Pipeline (with nvtracker)
+        # Link Pipeline: pgie → tracker → sgie → conv → tiler → osd
         # ============================================================
         streammux.link(pgie)
         pgie.link(tracker)
-        tracker.link(nvvidconv)
+        tracker.link(sgie)
+        sgie.link(nvvidconv)
         nvvidconv.link(caps_rgba)
         caps_rgba.link(tiler)
         tiler.link(nvosd)
