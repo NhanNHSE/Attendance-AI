@@ -76,7 +76,11 @@ cd /path/to/icare_ai_edge
 /usr/src/tensorrt/bin/trtexec \
   --onnx=models/onnx/w600k_r50/w600k_r50.onnx \
   --saveEngine=models/trt-engines/w600k_r50/w600k_r50.engine \
-  --fp16
+  --fp16 \
+  --minShapes=input.1:1x3x112x112 \
+  --optShapes=input.1:16x3x112x112 \
+  --maxShapes=input.1:16x3x112x112
+
 ```
 
 > ⚠️ Khi thêm camera vượt batch-size, cần build lại engine với batch-size mới.
