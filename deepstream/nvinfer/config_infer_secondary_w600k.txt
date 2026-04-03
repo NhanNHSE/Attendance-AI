@@ -14,7 +14,7 @@ operate-on-class-ids=0
 
 # Model
 model-engine-file=../../models/trt-engines/w600k_r50/w600k_r50.engine
-batch-size=16
+batch-size=8
 network-mode=2
 # network-type=100 = "other" (not detector/classifier, raw output)
 network-type=100
