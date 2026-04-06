@@ -1,7 +1,7 @@
 # DeepStream Secondary Inference (sgie) for w600k_r50 Face Recognition
 # This runs AFTER primary inference (YOLOv11n-face detection) + nvtracker
 # Input: cropped face region from detected bbox
-# Output: 512-dim embedding vector (accessed via output-tensor-meta)
+# Output: 512-dim L2-normalized embedding vector (accessed via output-tensor-meta)
 
 [property]
 gpu-id=0
@@ -12,12 +12,15 @@ operate-on-gie-id=1
 # Only run on class_id=0 (face class from YOLO primary)
 operate-on-class-ids=0
 
-# Model
+# Model (with L2 norm baked into ONNX)
 model-engine-file=../../models/trt-engines/w600k_r50/w600k_r50.engine
 batch-size=8
 network-mode=2
 # network-type=100 = "other" (not detector/classifier, raw output)
 network-type=100
+
+# Ensure dynamic batch works correctly with explicit batch engine
+force-implicit-batch-dim=0
 
 # Preprocessing: ArcFace normalization
 # Formula: output = (input - offset) * scale = (pixel - 127.5) / 127.5
@@ -35,3 +38,7 @@ output-tensor-meta=1
 # Don't maintain aspect ratio - stretch face crop to 112x112
 maintain-aspect-ratio=0
 symmetric-padding=0
+
+# Skip tiny face detections (too small to recognize)
+input-object-min-height=32
+input-object-min-width=32

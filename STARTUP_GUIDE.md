@@ -73,13 +73,20 @@ cd /path/to/icare_ai_edge
   --maxShapes=images:8x3x640x640
 
 # w600k_r50 Recognition
+# Step 3a: Nhúng L2 normalization vào ONNX (chỉ cần chạy 1 lần)
+pip install onnx onnx-graphsurgeon
+python3 scripts/onnx_add_norm.py \
+  --input models/onnx/w600k_r50/w600k_r50.onnx \
+  --output models/onnx/w600k_r50/w600k_r50_norm.onnx
+
+# Step 3b: Build TRT engine từ ONNX đã có L2 norm
 /usr/src/tensorrt/bin/trtexec \
-  --onnx=models/onnx/w600k_r50/w600k_r50.onnx \
+  --onnx=models/onnx/w600k_r50/w600k_r50_norm.onnx \
   --saveEngine=models/trt-engines/w600k_r50/w600k_r50.engine \
   --fp16 \
   --minShapes=input.1:1x3x112x112 \
-  --optShapes=input.1:16x3x112x112 \
-  --maxShapes=input.1:16x3x112x112
+  --optShapes=input.1:4x3x112x112 \
+  --maxShapes=input.1:8x3x112x112
 
 ```
 

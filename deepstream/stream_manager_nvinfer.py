@@ -218,8 +218,11 @@ detection_queue = DetectionQueue()
 # ============================================
 def extract_embedding_from_obj(obj_meta) -> Optional[List[float]]:
     """
-    Extract 512-dim embedding from sgie's output tensor meta.
+    Extract 512-dim L2-normalized embedding from sgie's output tensor meta.
     sgie must have output-tensor-meta=1 in config.
+    
+    Note: L2 normalization is baked into the ONNX model (via onnx_add_norm.py),
+    so the output is already normalized. No CPU-side normalization needed.
     """
     try:
         l_user = obj_meta.obj_user_meta_list
@@ -232,15 +235,10 @@ def extract_embedding_from_obj(obj_meta) -> Optional[List[float]]:
             if user_meta.base_meta.meta_type == pyds.NvDsMetaType.NVDSINFER_TENSOR_OUTPUT_META:
                 tensor_meta = pyds.NvDsInferTensorMeta.cast(user_meta.user_meta_data)
                 
-                # Get first output layer (512-dim embedding)
+                # Get first output layer (512-dim embedding, already L2-normalized by model)
                 layer = pyds.get_nvds_LayerInfo(tensor_meta, 0)
                 ptr = ctypes.cast(pyds.get_ptr(layer.buffer), ctypes.POINTER(ctypes.c_float))
                 embedding = np.ctypeslib.as_array(ptr, shape=(512,)).copy()
-                
-                # L2 normalize (same as registration path)
-                emb_norm = np.linalg.norm(embedding)
-                if emb_norm > 0:
-                    embedding = embedding / emb_norm
                 
                 return embedding.tolist()
             
