@@ -600,7 +600,7 @@ class DeepStreamNvinferPipeline:
         )
         
         # Track update interval (seconds) - how often to re-embed tracked faces
-        self.track_update_interval = 10.0
+        self.track_update_interval = 3.0
         self._last_track_update: Dict[int, float] = {}  # track_id -> last_update_time
     
     def _create_element(self, element_type: str, name: str) -> Gst.Element:
