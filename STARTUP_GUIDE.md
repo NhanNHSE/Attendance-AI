@@ -130,7 +130,7 @@ test_faces/
 ```
 
 ```bash
-# Đăng ký tất cả
+# Đăng ký tất cả (mỗi người = 1 vector trung bình)
 docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --all /app/test_faces
 
 # Đăng ký 1 người
@@ -139,7 +139,10 @@ docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --per
 # Xem danh sách đã đăng ký
 docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --list
 
-# Kiểm tra chất lượng embedding
+# Kiểm tra 1 người
+docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --check /app/test_faces/NhanNH
+
+# Kiểm tra tất cả
 docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --check /app/test_faces
 
 # Xoá collection và đăng ký lại
@@ -149,8 +152,42 @@ c = QdrantClient(url='http://192.168.1.40:6333')
 c.delete_collection('face-2')
 print('Deleted face-2')
 "
-docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --all /app/test_faces
+
 ```
+
+### Kiểm tra chất lượng ảnh (cosine similarity)
+
+Trước khi đăng ký, nên kiểm tra cosine similarity giữa các ảnh của cùng 1 người:
+
+```bash
+# Kiểm tra 1 người
+docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --check /app/test_faces/NhanNH
+
+# Kiểm tra tất cả
+docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --check /app/test_faces
+```
+
+Output mẫu:
+```
+  👤 NhanNH: checking 3 images...
+
+  Pairwise Cosine Similarity:
+                                 img1.jpg     img2.jpg     img3.jpg
+                      img1.jpg      ---        0.812        0.756
+                      img2.jpg     0.812        ---         0.834
+                      img3.jpg     0.756       0.834         ---
+
+  📊 Summary:
+     Average similarity: 0.801
+     Min: 0.756 | Max: 0.834
+  ✅ Good — averaging will work well
+```
+
+| Score | Đánh giá |
+|-------|---------|
+| ≥ 0.6 | ✅ Tốt — trung bình vector đáng tin cậy |
+| 0.4–0.6 | ⚠️ Cần thêm ảnh hoặc ảnh rõ hơn |
+| < 0.4 | ❌ Ảnh quá khác nhau, loại bỏ ảnh outlier |
 
 ---
 
