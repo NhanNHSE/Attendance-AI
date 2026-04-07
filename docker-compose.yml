@@ -84,6 +84,7 @@ services:
       - icare_network
     ports:
       - "8554:8554" # Built-in RTSP output
+      - "8888:8888" # Attendance dashboard
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
@@ -91,12 +92,16 @@ services:
       - STREAM_HEIGHT=720
       - NUM_PUBLISHERS=2
       - LOG_LEVEL=INFO
+      # Recognition (consumer chạy trong container này)
+      - QDRANT_URL=http://192.168.1.40:6333
+      - RECOGNITION_THRESHOLD=0.4
+      - CHECKIN_COOLDOWN=60.0
     volumes:
       # Models (read-only for production, rw for development)
       - ./models:/app/models:rw
       # DeepStream code (for hot-reload during development)
       - ./deepstream:/app/deepstream:rw
-      # Core & Services (needed by AI consumer)
+      # Core & Services (needed by consumer)
       - ./core:/app/core:rw
       - ./services:/app/services:rw
       # Environment file
@@ -113,7 +118,9 @@ services:
     tty: true
     # Manual start - keep container running
     command: sleep infinity
-    # Chạy thủ công: docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.py
+    # Pipeline:  docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.py
+    # Consumer:  docker exec -it icare_deepstream python3 /app/deepstream/redis_consumer_nvinfer.py
+    # Dashboard: docker exec -it icare_deepstream python3 /app/deepstream/dashboard.py --rtsp rtsp://localhost:8554/ds-output
     depends_on:
       - redis
     deploy:
@@ -126,6 +133,8 @@ services:
               count: 1
               capabilities: [ gpu, video, compute ]
 
+  # AI Consumer: chỉ dùng cho register_face.py và các tác vụ không liên quan AI pipeline
+  # Detection + Recognition + Consumer đã chạy trong icare_deepstream
   ai-consumer:
     build:
       context: .
@@ -134,14 +143,10 @@ services:
     runtime: nvidia
     networks:
       - icare_network
-    ports:
-      - "8888:8888" # Attendance dashboard
     environment:
       - REDIS_HOST=redis
       - REDIS_PORT=6379
       - QDRANT_URL=http://192.168.1.40:6333
-      - RECOGNITION_THRESHOLD=0.4
-      - CHECKIN_COOLDOWN=60.0
       - INFERENCE_BACKEND=trt
       - LOG_LEVEL=INFO
     volumes:
@@ -156,9 +161,8 @@ services:
     shm_size: '1gb'
     stdin_open: true
     tty: true
-    # Manual start - keep container running
     command: sleep infinity
-    # Chạy thủ công: docker exec -it icare_ai_consumer python3 /app/deepstream/redis_consumer_nvinfer.py
+    # Register face: docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --all
     depends_on:
       - deepstream
 

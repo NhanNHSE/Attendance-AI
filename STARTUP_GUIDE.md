@@ -108,8 +108,8 @@ docker ps
 | Container | Vai trò | Port |
 |-----------|---------|------|
 | `icare_redis` | Redis message queue + pubsub | 6379 |
-| `icare_deepstream` | DeepStream pipeline (sleep, chạy thủ công) | 8554 (RTSP) |
-| `icare_ai_consumer` | AI recognition + Dashboard (sleep, chạy thủ công) | 8888 (Web) |
+| `icare_deepstream` | Pipeline + Consumer + Dashboard | 8554 (RTSP), 8888 (Web) |
+| `icare_ai_consumer` | Register face + các tác vụ khác | - |
 
 > Qdrant Vector DB chạy ngoài Docker tại `http://192.168.1.40:6333`
 
@@ -154,7 +154,7 @@ docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --all
 
 ---
 
-## Step 6: Chạy Pipeline (3 terminals)
+## Step 6: Chạy Pipeline (3 terminals trong icare_deepstream)
 
 ### Terminal 1: DeepStream Pipeline
 ```bash
@@ -163,29 +163,30 @@ docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.
 
 Đợi thấy log:
 ```
+[OK] sgie (w600k_r50) added for face recognition
 [OK] Pipeline built with RTSP output: rtsp://localhost:8554/ds-output
 [PIPELINE] ✓ State changed to PLAYING
 ```
 
-### Terminal 2: AI Consumer (sau khi pipeline đã PLAYING)
+### Terminal 2: Consumer (sau khi pipeline đã PLAYING)
 ```bash
-docker exec -it icare_ai_consumer python3 /app/deepstream/redis_consumer_nvinfer.py
+docker exec -it icare_deepstream python3 /app/deepstream/redis_consumer_nvinfer.py
 ```
 
 Đợi thấy log:
 ```
-[OK] Recognition model initialized!
 [OK] Redis connected
-[AI] Consuming pre-detected faces...
+[AI] Consuming pre-computed embeddings...
 ```
 
 ### Terminal 3: Dashboard (sau khi pipeline đã PLAYING)
 ```bash
-docker exec -it icare_ai_consumer python3 /app/deepstream/dashboard.py \
-  --rtsp rtsp://192.168.1.43:8554/ds-output
+docker exec -it icare_deepstream python3 /app/deepstream/dashboard.py \
+  --rtsp rtsp://localhost:8554/ds-output
 ```
 
-> ⚠️ **Thứ tự quan trọng:** Pipeline → Consumer → Dashboard. Dashboard cần RTSP stream đã sẵn sàng.
+> ⚠️ **Thứ tự quan trọng:** Pipeline → Consumer → Dashboard
+> ⚠️ **All 3 chạy trong `icare_deepstream`** — RTSP dùng `localhost` vì cùng container.
 
 ---
 
