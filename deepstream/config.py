@@ -44,7 +44,7 @@ NUM_PUBLISHERS = int(os.getenv("NUM_PUBLISHERS", "2"))
 # ============================================
 # Tracking Configuration
 # ============================================
-TRACK_UPDATE_INTERVAL = float(os.getenv("TRACK_UPDATE_INTERVAL", "3.0"))  # seconds
+TRACK_UPDATE_INTERVAL = float(os.getenv("TRACK_UPDATE_INTERVAL", "1.0"))  # seconds
 TRACK_STALE_TIMEOUT = float(os.getenv("TRACK_STALE_TIMEOUT", "60.0"))  # seconds
 
 # ============================================

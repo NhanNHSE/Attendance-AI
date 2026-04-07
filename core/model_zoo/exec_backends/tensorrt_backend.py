@@ -49,17 +49,22 @@ class Arcface(BaseArcFace):
         self.context = self.engine.create_execution_context()
 
         # Get input/output shapes from engine
+        # For dynamic batch engines, shape may contain -1; use batch=1
         for i in range(self.engine.num_bindings):
             name = self.engine.get_binding_name(i)
             shape = self.engine.get_binding_shape(i)
+            # Replace dynamic dims (-1) with 1 for allocation
+            resolved = tuple(max(1, d) for d in shape)
             if self.engine.binding_is_input(i):
-                self.input_shape = tuple(shape)
-                logger.info(f"  Input: {name} {shape}")
+                self.input_shape = resolved
+                # Set explicit input shape for dynamic engine
+                self.context.set_binding_shape(i, resolved)
+                logger.info(f"  Input: {name} {shape} → resolved {resolved}")
             else:
-                self.output_shape = tuple(shape)
-                logger.info(f"  Output: {name} {shape}")
+                self.output_shape = resolved
+                logger.info(f"  Output: {name} {shape} → resolved {resolved}")
 
-        # Allocate GPU memory
+        # Allocate GPU memory (batch=1)
         input_size = int(np.prod(self.input_shape)) * np.float32().nbytes
         output_size = int(np.prod(self.output_shape)) * np.float32().nbytes
 
