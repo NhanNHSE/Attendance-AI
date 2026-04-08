@@ -12,10 +12,10 @@ while true; do
     QUEUE_LEN=$(docker exec attendance_redis redis-cli LLEN icare:frames 2>/dev/null || echo "N/A")
     
     # Get container status
-    DS_STATUS=$(docker inspect -f '{{.State.Status}}' attendance_deepstream 2>/dev/null || echo "not running")
+    DS_STATUS=$(docker inspect -f '{{.State.Status}}' icare_deepstream 2>/dev/null || echo "not running")
     
     # Get last log line
-    LAST_LOG=$(docker logs attendance_deepstream 2>&1 | tail -1)
+    LAST_LOG=$(docker logs icare_deepstream 2>&1 | tail -1)
     
     clear
     echo "=========================================="

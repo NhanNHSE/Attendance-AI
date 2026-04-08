@@ -51,9 +51,9 @@ cd DeepStream-Yolo
 export CUDA_VER=11.4
 make -C nvdsinfer_custom_impl_Yolo
 
-mkdir -p /path/to/icare_ai_edge/deepstream/nvinfer/nvdsinfer_custom_impl_Yolo
+mkdir -p /path/to/icare_ai_edge/src/modules/deepstream/configs/nvdsinfer_custom_impl_Yolo
 cp nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so \
-   /path/to/icare_ai_edge/deepstream/nvinfer/nvdsinfer_custom_impl_Yolo/
+   /path/to/icare_ai_edge/src/modules/deepstream/configs/nvdsinfer_custom_impl_Yolo/
 ```
 
 ---
@@ -245,7 +245,7 @@ rtsp://192.168.1.43:8554/ds-output
 ## Quản lý Camera
 
 ### Thêm/sửa/xoá camera
-1. Sửa file `deepstream/cameras.json`:
+1. Sửa file `src/configs/cameras.json`:
 ```json
 {
     "cameras": [
@@ -260,7 +260,7 @@ rtsp://192.168.1.43:8554/ds-output
 }
 ```
 
-2. Cập nhật `batch-size` trong `deepstream/nvinfer/config_infer_primary_yolov11.txt` (phải >= số camera active).
+2. Cập nhật `batch-size` trong `src/modules/deepstream/configs/config_infer_primary_yolov11.txt` (phải >= số camera active).
 
 3. Nếu batch-size vượt engine hiện tại → build lại TensorRT engine (Step 3).
 

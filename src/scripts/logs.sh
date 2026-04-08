@@ -3,4 +3,4 @@
 # View DeepStream Logs
 # ===========================================
 
-docker logs -f attendance_deepstream
+docker logs -f icare_deepstream

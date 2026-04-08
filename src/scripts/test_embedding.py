@@ -9,7 +9,7 @@ Validates that:
 4. Different preprocessing (resize vs aligned) gives reasonable similarity
 
 Usage (inside Docker container):
-    python3 /app/deepstream/test_embedding.py
+    python3 /app/src/scripts/test_embedding.py
     
 Usage (on host with models):
     python3 test_embedding.py

@@ -18,19 +18,19 @@ Each person's images are averaged into 1 embedding vector.
 
 Usage (inside ai-consumer container):
   # Register 1 person (folder of images)
-  python3 /app/deepstream/register_face.py --person /app/test_faces/nguyen_van_a
+  python3 /app/src/scripts/register_face.py --person /app/test_faces/nguyen_van_a
 
   # Register all people (scan subfolders)
-  python3 /app/deepstream/register_face.py --all /app/test_faces
+  python3 /app/src/scripts/register_face.py --all /app/test_faces
 
   # Register a single image (fallback)
-  python3 /app/deepstream/register_face.py --image /app/test_faces/person.jpg --name "Name"
+  python3 /app/src/scripts/register_face.py --image /app/test_faces/person.jpg --name "Name"
 
   # List all registered faces
-  python3 /app/deepstream/register_face.py --list
+  python3 /app/src/scripts/register_face.py --list
 
   # Delete a face by ID
-  python3 /app/deepstream/register_face.py --delete <uuid>
+  python3 /app/src/scripts/register_face.py --delete <uuid>
 """
 
 import os

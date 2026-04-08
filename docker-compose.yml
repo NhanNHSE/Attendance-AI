@@ -10,8 +10,8 @@ version: '3.8'
 #   docker-compose down               # Dừng tất cả
 #
 # Chạy thủ công (sau khi docker-compose up):
-#   Terminal 1: docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.py
-#   Terminal 2: docker exec -it icare_ai_consumer python3 /app/deepstream/redis_consumer_nvinfer.py
+#   Terminal 1: docker exec -it icare_deepstream python3 /app/src/modules/deepstream/main.py
+#   Terminal 2: docker exec -it icare_ai_consumer python3 /app/src/modules/consumer/redis_consumer.py
 #
 # Xem video: VLC → rtsp://<jetson_ip>:8554/ds-output
 

@@ -25,4 +25,4 @@ docker-compose up -d deepstream
 echo ""
 echo "✅ DeepStream started!"
 echo ""
-echo "View logs: docker logs -f attendance_deepstream"
+echo "View logs: docker logs -f icare_deepstream"

@@ -48,12 +48,10 @@ FROM base AS python-deps
 RUN pip3 install --no-cache-dir --upgrade pip setuptools wheel
 
 # Copy requirements first for better caching
-COPY deepstream/requirements.txt /tmp/ds_requirements.txt
-COPY requirements.txt /tmp/app_requirements.txt
+COPY src/requirements.txt /tmp/app_requirements.txt
 
 # Install Python packages
-RUN pip3 install --no-cache-dir -r /tmp/ds_requirements.txt \
-    && pip3 install --no-cache-dir -r /tmp/app_requirements.txt || true
+RUN pip3 install --no-cache-dir -r /tmp/app_requirements.txt
 
 # Install DeepStream Python bindings (pyds)
 RUN pip3 install --no-cache-dir pyds-ext
@@ -82,13 +80,5 @@ RUN mkdir -p /root/.cache/trt-engines
 RUN echo '#!/bin/bash\npython3 -c "import redis; r=redis.Redis(host=\"${REDIS_HOST:-localhost}\"); r.ping()"' > /healthcheck.sh \
     && chmod +x /healthcheck.sh
 
-# ============================================
-# NOTES:
-# - Custom parser (libnvdsinfer_custom_impl_Yolo.so) must be built on Jetson host
-#   and mounted into container via docker-compose volumes.
-# - See STARTUP_GUIDE.md for build instructions.
-# - TensorRT engines are platform-specific and should be built on target device.
-# ============================================
-
 # Default command (override in docker-compose)
-CMD ["python3", "/app/deepstream/stream_manager_nvinfer.py"]
+CMD ["python3", "src/modules/deepstream/main.py"]
