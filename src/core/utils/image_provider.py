@@ -18,7 +18,7 @@ import imageio
 # from turbojpeg import TurboJPEG
 
 from core.utils.helpers import tobool
-from logger import logger
+from src.modules.common.logger import logger
 from schemas.recognition_schema import Images
 from core.config import Settings
 

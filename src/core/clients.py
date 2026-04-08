@@ -4,7 +4,7 @@ import httpx
 from minio import Minio
 from qdrant_client import AsyncQdrantClient
 from core.config import settings
-from logger import logger
+from src.modules.common.logger import logger
 
 DELEGATE_FOLDER = "uploads/delegates"
 AUDIO_FOLDER = "uploads/audio_meetings"

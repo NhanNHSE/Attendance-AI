@@ -1,7 +1,7 @@
 import os
 from typing import Optional, List, Tuple 
 from qdrant_client import AsyncQdrantClient, models
-from logger import logger
+from src.modules.common.logger import logger
 from dotenv import load_dotenv
 
 load_dotenv()

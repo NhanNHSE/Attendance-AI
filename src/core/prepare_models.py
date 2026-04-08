@@ -3,7 +3,7 @@ import logging
 from icare.core.configs_model import config
 from core.model_zoo.getter import prepare_backend
 from core.utils.helpers import validate_max_size
-from logger import logger
+from src.modules.common.logger import logger
 from settings import Settings
 
 settings = Settings()

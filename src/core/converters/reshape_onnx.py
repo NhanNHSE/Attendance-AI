@@ -3,7 +3,7 @@ from typing import List
 
 import onnx
 
-from logger import logger
+from src.modules.common.logger import logger
 
 
 def reshape(model, n: int = 1, h: int = 480, w: int = 640, mode='auto'):

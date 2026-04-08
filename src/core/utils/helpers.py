@@ -2,7 +2,7 @@ import os
 from distutils import util
 from itertools import chain, islice
 
-from logger import logger
+from src.modules.common.logger import logger
 
 
 def prepare_folders(paths):

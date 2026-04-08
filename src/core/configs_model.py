@@ -1,7 +1,7 @@
 import json
 import os
 
-from logger import logger
+from src.modules.common.logger import logger
 
 class Configs:
     def __init__(self, models_dir: str = './models'):
