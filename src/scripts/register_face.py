@@ -79,10 +79,10 @@ def load_model():
     print(f"  Loading w600k_r50 (backend={backend})...")
 
     if backend == "trt":
-        from core.model_zoo.exec_backends.tensorrt_backend import Arcface
+        from src.core.model_zoo.exec_backends.tensorrt_backend import Arcface
         model = Arcface(rec_name="./models/trt-engines/w600k_r50/w600k_r50.engine")
     else:
-        from core.model_zoo.exec_backends.onnxrt_backend import Arcface
+        from src.core.model_zoo.exec_backends.onnxrt_backend import Arcface
         model = Arcface(rec_name="./models/onnx/w600k_r50/w600k_r50.onnx")
 
     model.prepare()

@@ -8,8 +8,8 @@ Engine must be built on the same GPU architecture (e.g., Jetson Orin NX).
 import cv2
 import numpy as np
 
-from core.model_zoo.exec_backends.base import BaseArcFace
-from logger import logger
+from src.core.model_zoo.exec_backends.base import BaseArcFace
+from src.modules.common.logger import logger
 
 
 class Arcface(BaseArcFace):

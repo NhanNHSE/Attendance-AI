@@ -51,7 +51,7 @@ services:
   # rtsp-server:
   #   build:
   #     context: .
-  #     dockerfile: deepstream/Dockerfile
+  #     dockerfile: docker/Dockerfile.deepstream
   #   container_name: icare_rtsp_server
   #   runtime: nvidia
   #   networks:
@@ -59,7 +59,7 @@ services:
   #   ports:
   #     - "8554:8554"
   #   volumes:
-  #     - ./models:/app/models:ro
+  #      - ./models:/app/models:ro
   #   command: python3 /app/deepstream/rtsp_server.py
   #   restart: unless-stopped
   #   depends_on:
@@ -76,7 +76,7 @@ services:
   deepstream:
     build:
       context: .
-      dockerfile: deepstream/Dockerfile
+      dockerfile: docker/Dockerfile.deepstream
     container_name: icare_deepstream
     runtime: nvidia
     privileged: true
@@ -99,11 +99,8 @@ services:
     volumes:
       # Models (read-only for production, rw for development)
       - ./models:/app/models:rw
-      # DeepStream code (for hot-reload during development)
-      - ./deepstream:/app/deepstream:rw
-      # Core & Services (needed by consumer)
-      - ./core:/app/core:rw
-      - ./services:/app/services:rw
+      # Source code (Module architecture)
+      - ./src:/app/src:rw
       # Environment file
       - ./.env:/app/.env:ro
       # Argus socket for camera access
@@ -118,9 +115,9 @@ services:
     tty: true
     # Manual start - keep container running
     command: sleep infinity
-    # Pipeline:  docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.py
-    # Consumer:  docker exec -it icare_deepstream python3 /app/deepstream/redis_consumer_nvinfer.py
-    # Dashboard: docker exec -it icare_deepstream python3 /app/deepstream/dashboard.py --rtsp rtsp://localhost:8554/ds-output
+    # Pipeline:  docker exec -it icare_deepstream python3 src/modules/deepstream/main.py
+    # Consumer:  docker exec -it icare_deepstream python3 src/modules/consumer/redis_consumer.py
+    # Dashboard: docker exec -it icare_deepstream python3 src/modules/web_dashboard/app.py --rtsp rtsp://localhost:8554/ds-output
     depends_on:
       - redis
     deploy:
@@ -138,7 +135,7 @@ services:
   ai-consumer:
     build:
       context: .
-      dockerfile: deepstream/Dockerfile
+      dockerfile: docker/Dockerfile.deepstream
     container_name: icare_ai_consumer
     runtime: nvidia
     networks:
@@ -151,10 +148,7 @@ services:
       - LOG_LEVEL=INFO
     volumes:
       - ./models:/app/models:ro
-      - ./deepstream:/app/deepstream:ro
-      - ./core:/app/core:ro
-      - ./services:/app/services:ro
-      - ./logger.py:/app/logger.py:ro
+      - ./src:/app/src:ro
       - ./.env:/app/.env:ro
       - ./test_faces:/app/test_faces:rw
     # Shared memory for TensorRT
@@ -162,7 +156,7 @@ services:
     stdin_open: true
     tty: true
     command: sleep infinity
-    # Register face: docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --all
+    # Register face: docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --all
     depends_on:
       - deepstream
 

@@ -131,19 +131,19 @@ test_faces/
 
 ```bash
 # Đăng ký tất cả (mỗi người = 1 vector trung bình)
-docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --all /app/test_faces
+docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --all /app/test_faces
 
 # Đăng ký 1 người
-docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --person /app/test_faces/NhanNH
+docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --person /app/test_faces/NhanNH
 
 # Xem danh sách đã đăng ký
-docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --list
+docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --list
 
 # Kiểm tra 1 người
-docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --check /app/test_faces/NhanNH
+docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --check /app/test_faces/NhanNH
 
 # Kiểm tra tất cả
-docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --check /app/test_faces
+docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --check /app/test_faces
 
 # Xoá collection và đăng ký lại
 docker exec icare_ai_consumer python3 -c "
@@ -161,10 +161,10 @@ Trước khi đăng ký, nên kiểm tra cosine similarity giữa các ảnh c�
 
 ```bash
 # Kiểm tra 1 người
-docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --check /app/test_faces/NhanNH
+docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --check /app/test_faces/NhanNH
 
 # Kiểm tra tất cả
-docker exec -it icare_ai_consumer python3 /app/deepstream/register_face.py --check /app/test_faces
+docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --check /app/test_faces
 ```
 
 Output mẫu:
@@ -195,7 +195,7 @@ Output mẫu:
 
 ### Terminal 1: DeepStream Pipeline
 ```bash
-docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.py
+docker exec -it icare_deepstream python3 src/modules/deepstream/main.py
 ```
 
 Đợi thấy log:
@@ -207,7 +207,7 @@ docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.
 
 ### Terminal 2: Consumer (sau khi pipeline đã PLAYING)
 ```bash
-docker exec -it icare_deepstream python3 /app/deepstream/redis_consumer_nvinfer.py
+docker exec -it icare_deepstream python3 src/modules/consumer/redis_consumer.py
 ```
 
 Đợi thấy log:
@@ -218,7 +218,7 @@ docker exec -it icare_deepstream python3 /app/deepstream/redis_consumer_nvinfer.
 
 ### Terminal 3: Dashboard (sau khi pipeline đã PLAYING)
 ```bash
-docker exec -it icare_deepstream python3 /app/deepstream/dashboard.py \
+docker exec -it icare_deepstream python3 src/modules/web_dashboard/app.py \
   --rtsp rtsp://localhost:8554/ds-output
 ```
 
@@ -343,5 +343,5 @@ Các log `Unknown param found` từ nvtracker là warning bình thường, khôn
 
 ### Debug mode
 ```bash
-docker exec -it icare_deepstream bash -c "DEBUG_MODE=true python3 /app/deepstream/stream_manager_nvinfer.py"
+docker exec -it icare_deepstream bash -c "DEBUG_MODE=true python3 src/modules/deepstream/main.py"
 ```

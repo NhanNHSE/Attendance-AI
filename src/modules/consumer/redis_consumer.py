@@ -91,7 +91,7 @@ class CheckinService:
         Search Qdrant for face matching using pre-computed embedding.
         Returns dict with name, score, uuid if found.
         """
-        from services.vector_service import search_qdrant, qdrant_client, COLLECTION_NAME
+        from src.modules.consumer.vector_service import search_qdrant, qdrant_client, COLLECTION_NAME
         
         qdrant_uuid, similarity_score = await search_qdrant(embedding, threshold=RECOGNITION_THRESHOLD)
         

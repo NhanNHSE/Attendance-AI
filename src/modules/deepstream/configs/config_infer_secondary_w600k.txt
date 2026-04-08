@@ -13,7 +13,7 @@ operate-on-gie-id=1
 operate-on-class-ids=0
 
 # Model (with L2 norm baked into ONNX)
-model-engine-file=../../models/trt-engines/w600k_r50/w600k_r50.engine
+model-engine-file=../../../models/trt-engines/w600k_r50/w600k_r50.engine
 batch-size=8
 network-mode=2
 # network-type=100 = "other" (not detector/classifier, raw output)
