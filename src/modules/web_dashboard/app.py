@@ -40,7 +40,7 @@ DEFAULT_RTSP = os.getenv("DS_RTSP_URL", "rtsp://deepstream:8554/ds-output")
 # ============================================
 # Flask App
 # ============================================
-app = Flask(__name__, template_folder=os.path.join(os.path.dirname(__file__), "templates"))
+app = Flask(__name__, template_folder=os.path.join(os.path.abspath(os.path.dirname(__file__)), "templates"))
 app.config['SECRET_KEY'] = 'icare-dashboard-secret'
 socketio = SocketIO(app, cors_allowed_origins="*", async_mode="threading")
 
