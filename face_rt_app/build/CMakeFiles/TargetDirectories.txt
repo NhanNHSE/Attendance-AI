@@ -1,3 +1,0 @@
-C:/msys64/home/VanVD/face_rt_app/build/CMakeFiles/face_rt_app.dir
-C:/msys64/home/VanVD/face_rt_app/build/CMakeFiles/ALL_BUILD.dir
-C:/msys64/home/VanVD/face_rt_app/build/CMakeFiles/ZERO_CHECK.dir

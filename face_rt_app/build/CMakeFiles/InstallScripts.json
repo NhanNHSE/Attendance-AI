@@ -1,7 +1,0 @@
-{
-	"InstallScripts" : 
-	[
-		"C:/msys64/home/VanVD/face_rt_app/build/cmake_install.cmake"
-	],
-	"Parallel" : false
-}
