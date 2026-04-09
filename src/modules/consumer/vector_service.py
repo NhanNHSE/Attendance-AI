@@ -13,7 +13,7 @@ COLLECTION_NAME = 'face-2'
 qdrant_client = AsyncQdrantClient(
     url=QDRANT_URL,
     api_key=QDRANT_API_KEY,
-    timeout=20.0
+    timeout=3.0
 )
 
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type

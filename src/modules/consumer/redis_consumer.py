@@ -75,11 +75,6 @@ class CheckinService:
             return False  # Can proceed
         return True  # Within cooldown, skip
     
-    @retry(
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(multiplier=1, min=1, max=5),
-        reraise=True
-    )
     async def process_recognition(
         self,
         embedding: List[float],
