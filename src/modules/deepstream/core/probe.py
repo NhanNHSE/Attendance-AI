@@ -96,7 +96,8 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
                 time_since_update = current_time - last_update
                 
                 is_new_track = (last_update == 0)
-                should_update = is_new_track or (time_since_update >= track_update_interval)
+                # THỬ NGHIỆM: Bỏ giới hạn, cho phép lấy tất cả mọi frame để debug chất lượng
+                should_update = True # is_new_track or (time_since_update >= track_update_interval)
                 
                 if should_update:
                     # Handle confidence
