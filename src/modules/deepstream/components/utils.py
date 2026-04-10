@@ -71,6 +71,11 @@ def extract_embedding_from_obj(obj_meta) -> Optional[List[float]]:
                 ptr = ctypes.cast(pyds.get_ptr(layer.buffer), ctypes.POINTER(ctypes.c_float))
                 embedding = np.ctypeslib.as_array(ptr, shape=(512,)).copy()
                 
+                # Restore L2 Normalization (required for arcface/w600k before Cosine/Dot matching)
+                norm = np.linalg.norm(embedding)
+                if norm > 0:
+                    embedding = embedding / norm
+                
                 return embedding.tolist()
             
             try:
