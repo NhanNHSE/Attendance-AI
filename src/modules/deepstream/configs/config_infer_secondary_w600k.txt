@@ -1,7 +1,7 @@
 # DeepStream Secondary Inference (sgie) for w600k_r50 Face Recognition
 # This runs AFTER primary inference (YOLOv11n-face detection) + nvtracker
 # Input: cropped face region from detected bbox
-# Output: 512-dim L2-normalized embedding vector (accessed via output-tensor-meta)
+# Output: 512-dim embedding vector (accessed via output-tensor-meta)
 
 [property]
 gpu-id=0
@@ -12,7 +12,7 @@ operate-on-gie-id=1
 # Only run on class_id=0 (face class from YOLO primary)
 operate-on-class-ids=0
 
-# Model (with L2 norm baked into ONNX)
+# Model
 model-engine-file=../../../../models/trt-engines/w600k_r50/w600k_r50.engine
 onnx-file=../../../../models/onnx/w600k_r50/w600k_r50.onnx
 batch-size=8
@@ -23,12 +23,13 @@ network-type=100
 # Ensure dynamic batch works correctly with explicit batch engine
 force-implicit-batch-dim=0
 
-# Preprocessing: ArcFace normalization
-# Formula: output = (input - offset) * scale = (pixel - 127.5) / 127.5
-# This normalizes pixel values from [0, 255] to [-1, 1]
-net-scale-factor=0.00784313725
-offsets=127.5;127.5;127.5
-model-color-format=0
+# Preprocessing: Match registration pipeline (tensorrt_backend.py)
+# Registration uses: cv2.dnn.blobFromImage(img, 1.0/255, swapRB=True)
+# Formula: output = (input - 0) * (1/255) = pixel / 255  ->  [0, 1]
+net-scale-factor=0.00392156862745
+offsets=0.0;0.0;0.0
+# model-color-format=1 = RGB (match swapRB=True in registration)
+model-color-format=1
 
 # Input dimensions (must match w600k_r50 expected input)
 infer-dims=3;112;112
