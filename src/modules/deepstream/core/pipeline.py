@@ -7,7 +7,7 @@ from src.configs.config import STREAM_WIDTH, STREAM_HEIGHT, RTSP_LATENCY
 from src.modules.deepstream.core.models import CameraConfig
 from src.modules.deepstream.components.camera_source import CameraManager
 from src.modules.deepstream.components.utils import detection_queue
-from src.modules.deepstream.core.probe import osd_sink_pad_buffer_probe
+from src.modules.deepstream.core.probe import osd_sink_pad_buffer_probe, start_name_cache
 
 import gi
 gi.require_version('Gst', '1.0')
@@ -237,6 +237,10 @@ class DeepStreamNvinferPipeline:
     def start(self):
         if not self.pipeline:
             self.build_pipeline()
+        
+        # Start background sync of recognized names for OSD overlay
+        start_name_cache()
+        logger.info("[OSD] Track name cache started (Redis → OSD sync)")
         
         bus = self.pipeline.get_bus()
         bus.add_signal_watch()

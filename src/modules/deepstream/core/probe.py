@@ -1,5 +1,7 @@
 import time
-from src.configs.config import DEBUG_MODE, TRACK_STALE_TIMEOUT
+import threading
+import redis as redis_lib
+from src.configs.config import DEBUG_MODE, TRACK_STALE_TIMEOUT, REDIS_HOST, REDIS_PORT
 from src.modules.common.logger import logger
 from src.modules.common.metrics import metrics, state_logger
 from src.modules.deepstream.core.models import DetectedFace
@@ -13,6 +15,79 @@ import gi
 gi.require_version('Gst', '1.0')
 from gi.repository import Gst
 
+
+# ============================================
+# Track Name Cache (synced from Redis)
+# ============================================
+class TrackNameCache:
+    """
+    Background sync of recognized track names from Redis.
+    Consumer writes: HSET icare:track_names "{cam_id}:{track_id}" "{name}"
+    Probe reads: local cache updated every SYNC_INTERVAL seconds.
+    """
+    SYNC_INTERVAL = 0.5  # seconds
+
+    def __init__(self):
+        self._cache = {}  # {(cam_id, track_id): name}
+        self._lock = threading.Lock()
+        self._running = False
+        self._redis = None
+
+    def start(self):
+        """Start background sync thread."""
+        self._running = True
+        t = threading.Thread(target=self._sync_loop, daemon=True)
+        t.start()
+
+    def stop(self):
+        self._running = False
+
+    def get_name(self, camera_id, track_id):
+        """Get recognized name for a track. Returns None if not recognized."""
+        with self._lock:
+            return self._cache.get((camera_id, track_id))
+
+    def _sync_loop(self):
+        """Periodically fetch names from Redis hash."""
+        while self._running:
+            try:
+                if self._redis is None:
+                    self._redis = redis_lib.Redis(
+                        host=REDIS_HOST, port=REDIS_PORT,
+                        socket_timeout=1, socket_connect_timeout=2
+                    )
+
+                raw = self._redis.hgetall("icare:track_names")
+                new_cache = {}
+                for key, val in raw.items():
+                    try:
+                        parts = key.decode().split(":")
+                        cam_id = int(parts[0])
+                        track_id = int(parts[1])
+                        name = val.decode()
+                        new_cache[(cam_id, track_id)] = name
+                    except (ValueError, IndexError):
+                        pass
+
+                with self._lock:
+                    self._cache = new_cache
+
+            except Exception:
+                # Redis unavailable — keep old cache
+                pass
+
+            time.sleep(self.SYNC_INTERVAL)
+
+
+# Global singleton
+_name_cache = TrackNameCache()
+
+
+def start_name_cache():
+    """Call once at pipeline startup."""
+    _name_cache.start()
+
+
 def osd_sink_pad_buffer_probe(pad, info, u_data):
     """
     Probe function to extract embeddings from sgie output.
@@ -20,6 +95,8 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
     
     Reads 512-dim embedding directly from GPU tensor meta
     instead of cropping face + JPEG encoding.
+    
+    Also updates OSD display text with recognized names from Redis cache.
     """
     if not PYDS_AVAILABLE:
         return Gst.PadProbeReturn.OK
@@ -88,6 +165,21 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
                 # Get track ID from nvtracker
                 track_id = obj_meta.object_id
                 
+                # ===== OSD: Update display text with recognized name =====
+                recognized_name = _name_cache.get_name(camera_id, track_id)
+                if recognized_name:
+                    display_text = f"{recognized_name}"
+                    # Set text on OSD
+                    py_nvosd_text_params = obj_meta.text_params
+                    py_nvosd_text_params.display_text = display_text
+                    py_nvosd_text_params.x_offset = int(obj_meta.rect_params.left)
+                    py_nvosd_text_params.y_offset = max(0, int(obj_meta.rect_params.top) - 10)
+                    py_nvosd_text_params.font_params.font_name = "Serif"
+                    py_nvosd_text_params.font_params.font_size = 12
+                    py_nvosd_text_params.font_params.font_color.set(1.0, 1.0, 1.0, 1.0)  # White
+                    py_nvosd_text_params.set_bg_clr = 1
+                    py_nvosd_text_params.text_bg_clr.set(0.0, 0.6, 0.0, 0.7)  # Green bg
+                
                 # Create unique key for track (camera + track_id)
                 track_key = (camera_id, track_id)
                 
@@ -96,8 +188,7 @@ def osd_sink_pad_buffer_probe(pad, info, u_data):
                 time_since_update = current_time - last_update
                 
                 is_new_track = (last_update == 0)
-                # THỬ NGHIỆM: Bỏ giới hạn, cho phép lấy tất cả mọi frame để debug chất lượng
-                should_update = True # is_new_track or (time_since_update >= track_update_interval)
+                should_update = True  # is_new_track or (time_since_update >= track_update_interval)
                 
                 if should_update:
                     # Handle confidence

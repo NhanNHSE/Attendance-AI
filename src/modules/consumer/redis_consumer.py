@@ -221,6 +221,14 @@ async def main():
                         f"cam={camera_id} track={track_id}"
                     )
                     det_name = result['name']
+                    
+                    # Publish name to Redis hash for OSD overlay
+                    try:
+                        track_key = f"{camera_id}:{track_id}"
+                        r.hset("icare:track_names", track_key, det_name)
+                        r.expire("icare:track_names", 120)  # Auto-cleanup after 2 min
+                    except Exception:
+                        pass
                 else:
                     stats.increment('unknown')
                     det_name = "Unknown"
