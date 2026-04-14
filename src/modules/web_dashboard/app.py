@@ -249,7 +249,35 @@ def health():
 
 
 # ============================================
-# Main
+# Entrypoint Function (called by src/entrypoint.py)
+# ============================================
+def start_dashboard(rtsp_url=None, port=None):
+    """Start dashboard as a subprocess — no argparse needed."""
+    global ds_reader
+    
+    rtsp = rtsp_url or DEFAULT_RTSP
+    web_port = port or DASHBOARD_PORT
+
+    print("=" * 55)
+    print("  iCare Attendance Dashboard")
+    print(f"  RTSP: {rtsp}")
+    print(f"  Web:  http://0.0.0.0:{web_port}")
+    print("=" * 55)
+
+    # Start DeepStream stream reader
+    ds_reader = DeepStreamReader(rtsp)
+    ds_reader.start()
+
+    # Start Redis subscriber
+    redis_thread = threading.Thread(target=redis_subscriber, daemon=True)
+    redis_thread.start()
+
+    # Start web server (blocking)
+    socketio.run(app, host='0.0.0.0', port=web_port, allow_unsafe_werkzeug=True)
+
+
+# ============================================
+# Main (standalone mode)
 # ============================================
 if __name__ == '__main__':
     import argparse
@@ -260,19 +288,5 @@ if __name__ == '__main__':
                         help='Dashboard web port (default: 8888)')
     args = parser.parse_args()
 
-    print("=" * 55)
-    print("  iCare Attendance Dashboard")
-    print(f"  RTSP: {args.rtsp}")
-    print(f"  Web:  http://0.0.0.0:{args.port}")
-    print("=" * 55)
+    start_dashboard(rtsp_url=args.rtsp, port=args.port)
 
-    # Start DeepStream stream reader
-    ds_reader = DeepStreamReader(args.rtsp)
-    ds_reader.start()
-
-    # Start Redis subscriber
-    redis_thread = threading.Thread(target=redis_subscriber, daemon=True)
-    redis_thread.start()
-
-    # Start web server
-    socketio.run(app, host='0.0.0.0', port=args.port, allow_unsafe_werkzeug=True)

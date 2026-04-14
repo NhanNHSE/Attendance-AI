@@ -1,17 +1,19 @@
 version: '3.8'
 
-# iCare AI Edge - Docker Compose (Optimized)
-# Chạy trên Jetson AGX Xavier với JetPack 5.1.3
+# iCare AI Edge - Docker Compose
+# Chạy trên Jetson Orin NX với JetPack 5.1.3
 # ==============================================
 #
 # Sử dụng:
-#   docker-compose up -d              # Start infrastructure
+#   docker-compose up -d              # Khởi động tất cả (tự động)
 #   docker-compose logs -f            # Xem logs
 #   docker-compose down               # Dừng tất cả
 #
-# Chạy thủ công (sau khi docker-compose up):
-#   Terminal 1: docker exec -it icare_deepstream python3 /app/src/modules/deepstream/main.py
-#   Terminal 2: docker exec -it icare_ai_consumer python3 /app/src/modules/consumer/redis_consumer.py
+# Debug thủ công:
+#   docker exec -it icare_deepstream bash
+#
+# Tools:
+#   docker exec -it icare_deepstream python3 src/scripts/register_face.py --list
 #
 # Xem video: VLC → rtsp://<jetson_ip>:8554/ds-output
 
@@ -103,6 +105,8 @@ services:
       - ./src:/app/src:rw
       # Environment file
       - ./.env:/app/.env:ro
+      # Test faces for registration
+      - ./test_faces:/app/test_faces:rw
       # Argus socket for camera access
       - /tmp/argus_socket:/tmp/argus_socket
       # DeepStream cache (engine files, etc)
@@ -113,11 +117,15 @@ services:
     ipc: host
     stdin_open: true
     tty: true
-    # Manual start - keep container running
-    command: sleep infinity
-    # Pipeline:  docker exec -it icare_deepstream python3 src/modules/deepstream/main.py
-    # Consumer:  docker exec -it icare_deepstream python3 src/modules/consumer/redis_consumer.py
-    # Dashboard: docker exec -it icare_deepstream python3 src/modules/web_dashboard/app.py --rtsp rtsp://localhost:8554/ds-output
+    # Auto-start: entrypoint manages DeepStream + Consumer + Dashboard
+    command: python3 src/entrypoint.py
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "curl", "-sf", "http://localhost:8888/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 120s
     depends_on:
       - redis
     deploy:
@@ -130,46 +138,8 @@ services:
               count: 1
               capabilities: [ gpu, video, compute ]
 
-  # AI Consumer: chỉ dùng cho register_face.py và các tác vụ không liên quan AI pipeline
-  # Detection + Recognition + Consumer đã chạy trong icare_deepstream
-  ai-consumer:
-    build:
-      context: .
-      dockerfile: docker/Dockerfile.deepstream
-    container_name: icare_ai_consumer
-    runtime: nvidia
-    networks:
-      - icare_network
-    environment:
-      - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - QDRANT_URL=http://192.168.1.40:6333
-      - INFERENCE_BACKEND=trt
-      - LOG_LEVEL=INFO
-    volumes:
-      - ./models:/app/models:ro
-      - ./src:/app/src:ro
-      - ./.env:/app/.env:ro
-      - ./test_faces:/app/test_faces:rw
-    # Shared memory for TensorRT
-    shm_size: '1gb'
-    stdin_open: true
-    tty: true
-    command: sleep infinity
-    # Register face: docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --all
-    depends_on:
-      - deepstream
-
-
-    deploy:
-      resources:
-        limits:
-          memory: 3G
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [ gpu, compute ]
+  # AI Consumer đã gộp vào icare_deepstream container
+  # Register face: docker exec -it icare_deepstream python3 src/scripts/register_face.py --all /app/test_faces
 
 networks:
   icare_network:
