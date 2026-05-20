@@ -1,152 +1,116 @@
-# 🧠 iCare AI Edge — Project Context
+# 🧠 iCare AI Edge — Project Context (Bối cảnh Dự án)
 
-Đây là tài liệu "bộ nhớ dự án" chứa toàn bộ thông tin kiến trúc, cấu trúc thư mục, luồng dữ liệu và tech stack của dự án iCare AI Edge. Các AI Agent khi làm việc với repository này CẦN đọc file này đầu tiên để nắm rõ bối cảnh hệ thống.
+Tài liệu này đóng vai trò là "bộ nhớ hệ thống" chứa toàn bộ thông tin kiến trúc, cấu trúc thư mục thực tế, luồng dữ liệu và thiết kế tối ưu của dự án **iCare AI Edge** ở chế độ **Standalone (Chạy Độc Lập)** trên thiết bị biên. Các AI Agent hoặc lập trình viên khi làm việc với repository này cần đọc file này đầu tiên để nắm rõ bối cảnh hệ thống.
 
 ---
 
 ## 1. 🎯 Mục tiêu dự án
-- **Bài toán:** Nhận diện khuôn mặt và điểm danh thời gian thực từ nhiều luồng camera (RTSP) chạy tối ưu trên thiết bị biên (Edge Device - cụ thể là NVIDIA Jetson AGX Xavier).
-- **Input:** Các luồng RTSP từ IP Camera.
-- **Output:**
-  - Nhận diện danh tính người trong camera.
-  - Ghi nhận lịch sử điểm danh (vào database/API backend).
-  - Trực quan hóa dữ liệu (Web Dashboard cho xem luồng cam + bounding box bounding bbox).
-- **Hard constraints:** Phải chạy thời gian thực (real-time >= 25 FPS/cam), hỗ trợ 4-5 camera đồng thời trên giới hạn phần cứng của Jetson.
+* **Bài toán**: Nhận diện khuôn mặt và điểm danh thời gian thực từ nhiều luồng camera (hoặc tệp video cục bộ) chạy tối ưu trên thiết bị biên **NVIDIA Jetson AGX Xavier / Orin**.
+* **Ràng buộc Standalone**: 
+  * Hệ thống hoạt động độc lập trọn vẹn trực tiếp trên thiết bị Jetson. 
+  * Loại bỏ hoàn toàn sự phụ thuộc vào Backend API trung tâm (cổng `8000`) và Frontend React bên ngoài.
+  * Chỉ kết nối duy nhất đến **Qdrant Vector DB** tại địa chỉ mạng nội bộ `http://192.168.1.40:6333` (hoặc cấu hình tùy ý qua `.env`).
+* **Input**: Các luồng RTSP từ IP Camera hoặc tệp video cục bộ (`file:///...`).
+* **Output**:
+  * Nhận diện khuôn mặt của nhân sự trong khung hình.
+  * Hiển thị bảng điểm danh thời gian thực và quản lý khuôn mặt thông qua Web Dashboard cục bộ trên cổng `8888`.
+  * Vẽ tên OSD (On-Screen Display) trực tiếp lên luồng video RTSP đầu ra (`rtsp://localhost:8554/ds-output`).
 
 ---
 
-## 2. 🗂️ Cấu trúc thư mục
+## 🗂️ 2. Cấu trúc Thư mục Modularized
+
+Dự án đã được tái cấu trúc thành dạng mô-đun hóa gọn gàng trong thư mục `src/` nhằm dễ dàng quản lý và phát triển:
 
 ```text
 icare_ai_edge/
-├── deepstream/                  # Core pipeline sử dụng NVIDIA DeepStream
-│   ├── stream_manager_nvinfer.py  # Script chính: Nhận RTSP, detect (YOLO), push vào Redis
-│   ├── redis_consumer_nvinfer.py  # Script AI Consumer: Lấy ảnh crop từ Redis -> Recognize -> Qdrant
-│   ├── register_face.py         # Tool đăng ký khuôn mặt vào Qdrant DB
-│   ├── dashboard.py             # Web dashboard Flask + SocketIO cho Real-time view
-│   ├── cameras.json             # Nguồn camera dự phòng
-│   ├── nvinfer/                 # Cấu hình DeepStream YOLO parser, labels, engine
-│   └── templates/               # Giao diện HTML của Dashboard
-├── core/                        # Logic AI Models Python (không dùng DeepStream)
-│   ├── face_model.py            # Wrap model detect/recognize (ONNX/TensorRT backend)
-│   └── model_zoo/               # Source code các model ONNX/TRT
-├── services/                    # Tương tác với hệ thống ngoài
-│   ├── vector_service.py        # Connect & search Qdrant DB
-│   └── api_requests, etc.       # Push event về server backend trung tâm
-├── models/                      # Chứa file weights (.onnx, .engine) - Thường bị ignore trên git
-├── docker-compose.yml           # Khởi chạy hạ tầng (Redis, Qdrant, containers)
-├── main.py                      # FastAPI server (dùng để control camera/pipeline qua HTTP)
-└── STARTUP_GUIDE.md             # Hướng dẫn setup và run từ A-Z cho người mới
+├── docker/                       # Dockerfiles cấu hình môi trường
+│   └── Dockerfile.deepstream     # Image DeepStream + ArcFace + Web Dashboard
+├── models/                       # Chứa weights (.onnx, .engine) - Bị gitignore
+│   ├── onnx/                     # YOLOv11n-face ONNX & ArcFace w600k_r50 ONNX
+│   └── trt-engines/              # TensorRT engines đã compiled cho GPU Jetson
+├── test_faces/                   # Ảnh các nhân sự dùng để đăng ký khuôn mặt
+├── src/                          # Thư mục mã nguồn chính
+│   ├── entrypoint.py             # Entrypoint hợp nhất (Process Manager)
+│   ├── configs/                  # File cấu hình trung tâm
+│   │   ├── cameras.json          # Cấu hình danh sách camera (RTSP / local file)
+│   │   └── config.py             # Parser config từ .env và validate
+│   ├── core/                     # Logic AI Models cơ bản
+│   │   └── model_zoo/            # ArcFace backend execution (ONNX / TensorRT)
+│   ├── modules/                  # Các mô-đun thành phần chính của Edge
+│   │   ├── common/               # Tiện ích dùng chung (Logger, metrics)
+│   │   ├── consumer/             # AI Consumer (Đọc Redis -> Search Qdrant -> Điểm danh)
+│   │   │   ├── redis_consumer.py # Logic sliding window điểm danh 3/5
+│   │   │   └── vector_service.py # Helper kết nối Qdrant DB (upsert, delete, search)
+│   │   ├── deepstream/           # DeepStream C++ bindings Pipeline
+│   │   │   ├── components/       # Camera source manager, metadata parser
+│   │   │   ├── configs/          # Cấu hình nvinfer (YOLOv11n-face), nvtracker
+│   │   │   ├── core/             # Pipeline builder & Gstreamer setup
+│   │   │   ├── integrations/     # Redis publisher (đẩy crop face vào Redis)
+│   │   │   └── main.py           # DeepStream Engine launcher
+│   │   └── web_dashboard/        # Flask Web Dashboard cục bộ
+│   │       ├── templates/        # Giao diện HTML của dashboard
+│   │       ├── static/           # CSS & JS dynamic socket client
+│   │       └── app.py            # Flask app + RTSP reader + SocketIO + Redis listener
+│   └── scripts/                  # Các CLI scripts quản lý hệ thống
+│       └── register_face.py      # Script CLI đăng ký khuôn mặt (Average Embedding)
+├── docker-compose.yml            # Khởi chạy 2 service: icare_redis & icare_deepstream
+└── STARTUP_GUIDE.md              # Hướng dẫn setup và demo trọn gói trên Jetson
 ```
 
 ---
 
-## 3. 🤖 Kiến trúc AI & Pipeline 
+## 🤖 3. Kiến trúc AI & Luồng dữ liệu Standalone
 
-Đây là một **Edge Computer Vision Pipeline**, KHÔNG phải LLM/RAG agent.
-- **Model Detection:** YOLOv11n-face (TensorRT).
-- **Tracker:** NvDCF (NVIDIA's nvtracker).
-- **Model Recognition:** w600k_r50 (ArcFace/Glint360k - ONNX/TensorRT).
+Hệ thống được thiết kế theo mô hình **Sự kiện không đồng bộ (Asynchronous Event-driven)** thông qua Redis làm trung gian truyền tải để GPU DeepStream không bị nghẽn:
 
-**Luồng xử lý (Architecture Flow):**
-1. `stream_manager_nvinfer.py`: Dùng NVIDIA DeepStream decode video -> đưa qua nvinfer (YOLOv11n-face) -> dùng nvtracker theo dõi -> Probe function cắt (crop) khung hình chứa mặt kèm Bounding Box.
-2. DeepStream push JPEG base64 của crop face (chỉ khi là face mới hoặc sau N giây) vào **Redis Queue** (`icare:frames`).
-3. `redis_consumer_nvinfer.py`: Worker đọc liên tục từ Redis Queue -> Convert img -> Chạy Recognition model (`w600k_r50`) lấy embedding (512-dims vector).
-4. Dùng vector search trên **Qdrant DB** (Threshold = 0.4) -> Nếu khoảng cách cosine gần -> Xác định người.
-5. Gửi Real-time detection event thông qua **Redis PubSub** (`icare:detections`) đến Web Dashboard.
-6. Ghi nhận cooldown vào Redis để chống spam check-in liên tục.
-
----
-
-## 4. 🧠 Prompt & Agent Design
-*(Dự án này thiên về nhận diện hình ảnh (Computer Vision) nên hiện tại chưa áp dụng LLM Agent hay Prompts. Mục này để ngỏ cho tương lai nếu tích hợp AI phân tích hành vi qua LLM/VLM).*
-
----
-
-## 5. 🛠️ Tech Stack & Dependencies
-- **Edge Framework:** NVIDIA DeepStream SDK 6.x, TensorRT 8.x.
-- **Backend/Web:** Python 3.8+, FastAPI (Control API), Flask + Flask-SocketIO (Dashboard).
-- **Vector DB:** Qdrant (Collection: `face-2`, metric: Cosine / 512 dims).
-- **Message Broker:** Redis (List Queue + PubSub).
-- **CV & AI Libs:** OpenCV, Numpy, InsightFace (Arcface backends).
-- **Deployment:** Docker, nvidia-container-runtime, Docker Compose.
-
----
-
-## 6. 📦 Data & Knowledge Base
-- **Vector Store (Qdrant):** Lưu embedding Khuôn mặt đăng ký. 
-- Cơ chế đăng ký (`register_face.py`): Dùng cơ chế **Multi-Point Embedding** (1 ảnh = 1 vector, mỗi người có thể có nhiều ảnh để tăng độ chuẩn xác ở các góc độ).
-- Database Qdrant đang chạy container `icare_qdrant` ở port `6333`.
-
----
-
-## 7. ⚙️ Cách chạy dự án
-
-**(Xem chi tiết tại `STARTUP_GUIDE.md`)**
-
-1. Khởi động hạ tầng:
-```bash
-docker-compose up -d
+```mermaid
+graph TD
+    A[Camera RTSP / File Video] -->|Luồng Frame| B(DeepStream Pipeline)
+    B -->|Detect YOLOv11 & Track nvtracker| C{Face Mới / Cooldown?}
+    C -->|Có| D[sgie ArcFace Extractor]
+    D -->|Embedding Vector 512| E[Redis Queue icare:frames]
+    E -->|Pop| F(AI Consumer Worker)
+    F -->|Query Vector Search| G[(Qdrant DB - Port 6333)]
+    G -->|Result ID + Score| F
+    F -->|Logic Sliding Window 3/5| H{Xác nhận Confirmed?}
+    H -->|Đúng| I[Redis Stream attendance:events]
+    H -->|Cập nhật tên| J[Redis Hash icare:track_names]
+    F -->|Publish Real-time| K[Redis Pub/Sub icare:detections]
+    K -->|SocketIO| L[Web Dashboard - Port 8888]
+    J -->|Đồng bộ OSD mỗi 0.5s| B
 ```
-2. Mở 3 terminal riêng biệt (vì các pipeine này running foreground cho dễ debug):
-- **Terminal 1 (DeepStream Pipeline):**
-  `docker exec -it icare_deepstream python3 /app/deepstream/stream_manager_nvinfer.py`
-- **Terminal 2 (AI Consumer & Recognition):**
-  `docker exec -it icare_ai_consumer python3 /app/deepstream/redis_consumer_nvinfer.py`
-- **Terminal 3 (Web Dashboard - SocketIO):**
-  `docker exec -it icare_ai_consumer python3 /app/deepstream/dashboard.py`
 
-3. **Dashboard Web:** Mở trình duyệt `http://<jetson_ip>:8888` để xem video 2x2 grid và realtime bounding boxes.
-- *Lưu ý:* `dashboard.py` chạy trên môi trường `ai-consumer` container vì nó kết nối đến redis. Port `8888` được map qua `docker-compose.yml`.
+### Chi tiết Luồng xử lý OSD (On-Screen Display)
+* DeepStream pipeline trích xuất khuôn mặt, gửi embedding kèm `track_id` vào Redis queue.
+* AI Consumer đọc queue, tìm kiếm Qdrant, nếu khớp danh tính sẽ cập nhật tên người tương ứng với `track_id` vào **Redis Hash** `icare:track_names`.
+* DeepStream chạy một thread background định kỳ mỗi `0.5` giây đọc từ Redis Hash này để cập nhật nhãn tên hiển thị trực tiếp lên khung hình (OSD overlay), giúp giảm thiểu độ trễ hiển thị tên.
 
 ---
 
-## 8. ✅ Đã hoàn thành
-- [x] Tích hợp YOLOv11n-face vào DeepStream (nvinfer).
-- [x] Áp dụng nvtracker để tối ưu hóa, không crop mặt liên tục.
-- [x] AI Consumer xử lý nhận diện (w600k_r50 TRT engine) mượt mà với Qdrant.
-- [x] Chuyển đổi đăng ký mặt sang Multi-Point Embeddings (tăng accuracy).
-- [x] Web Dashboard theo dõi Real-time với overlay bbox và attendance list (MJPEG + SocketIO).
-- [x] Fix scale tọa độ bbox trên Dashboard (trả về đúng x,y,w,h so với DeepStream muxer resolution `1280x720`).
+## ⚡ 4. Logic Điểm danh Sliding Window 3/5 tối ưu
+
+Để tránh các sai số nhận diện sai lệch góc hoặc nhấp nháy (flickering), hệ thống áp dụng cơ chế **Cửa sổ trượt (Sliding Window)** với các đặc điểm:
+* Mọi track ID của khuôn mặt sẽ được lưu lịch sử nhận diện 5 frame gần nhất: `history: List[dict]`.
+* Ngưỡng khớp thành công cho từng frame đơn lẻ từ Qdrant được định nghĩa qua `RECOGNITION_THRESHOLD` (mặc định là `0.4` do đặc thù mô hình ArcFace thực tế đạt độ tương đồng $0.40 \rightarrow 0.45$ đối với ảnh thiết bị biên).
+* **Điều kiện Confirmed**: Khi có ít nhất **3 trong 5 frame liên tiếp** của cùng một track ID khớp với một nhân sự cụ thể (`top_uuid`).
+* **Bỏ qua ngưỡng avg_score >= 0.50**: Loại bỏ hoàn toàn điều kiện kiểm tra điểm trung bình >= 0.50 cho các frame khớp thành công để tăng độ nhạy điểm danh thực tế mà vẫn bảo đảm độ tin cậy danh tính nhờ ràng buộc tần suất xuất hiện 3/5.
+* **Ghi nhận sự kiện**: Ngay khi được xác nhận danh tính, hệ thống sẽ kiểm tra cooldown chấm công trong Redis (mặc định 60 giây). Nếu đã hết cooldown, gửi một sự kiện điểm danh nguyên tử vào Redis Stream `attendance:events`.
 
 ---
 
-## 9. 🚧 Đang làm / Dang dở
-- Tool `register_face.py` vẫn dùng Haar Cascade (CV2) để detect khi thêm ảnh gốc. Đôi khi detect trượt mặt (vd: góc nghiêng) -> Đang cân nhắc rewrite cái này cho nó query trực tiếp YOLO từ `face_model.py`.
+## 🛠️ 5. Tech Stack & Công nghệ tích hợp
+* **Edge Framework**: NVIDIA DeepStream SDK 6.x (bindings Python `pyds`), TensorRT 8.x.
+* **Model Detection**: YOLOv11n-face (TensorRT FP16 engine).
+* **Tracker**: NvDCF (NVIDIA Data Association Tracker).
+* **Model Recognition**: ArcFace `w600k_r50` (TensorRT FP16 engine).
+* **Message Broker & Cache**: Redis 7-alpine (Queue, Pub/Sub, Streams, Hash).
+* **Vector DB**: Qdrant DB 1.16.3 (`face-2` collection, metric Cosine, 512 dimensions).
+* **Dashboard & Portal**: Flask + Flask-SocketIO + OpenCV (RTSP Mjpeg viewer).
 
 ---
 
-## 10. 📋 TODO — Việc cần làm tiếp theo
-1. **[Medium] Tự động hóa Startup (Auto-start)**
-   - Mô tả: Hiện tại vẫn đang phải exec thủ công 3 terminal. Cần cấu hình Supervisor / shell script trong CMD của Dockerfile để nó tự run Background cả Manager, Consumer và Dashboard.
-   - File liên quan: `docker-compose.yml`, `deepstream/Dockerfile`, `start.sh` (cần tạo mới).
-2. **[High] Cải tiến Tool Đăng Ký Khuôn Mặt (`register_face.py`)**
-   - Mô tả: Thay thế dlib/haar_cascade bằng RetinaFace hoặc YOLOv11n-face thông qua class `Detector` (`core/face_model.py`) để crop mặt chuẩn xác hơn trước khi extract embedding.
-   - File liên quan: `deepstream/register_face.py`, `core/face_model.py`.
-3. **[Low] Tích hợp Ghi Attendance qua Backend (API)**
-   - Mô tả: Gửi requests POST chứa check-in event đến server HR trung tâm. `redis_consumer_nvinfer.py` hiện đã ghi log nhưng chưa call API.
-
----
-
-## 11. ⚠️ Những điều QUAN TRỌNG cần biết
-- **BBox Format:** Pipeline DeepStream (`stream_manager_nvinfer.py`) đọc BBox dưới dạng `[x1, y1, x2, y2]`. Khi serialize bắn qua Redis, AI Consumer phải biến nó thành Dictionary `{x, y, w, h}` trước khi Publish lên SocketIO để Frontend (JS) scale cho đúng.
-- **Scale tỷ lệ video:** BBox trên JS Dashboard được scale bằng tỷ lệ của `STREAM_WIDTH` / `STREAM_HEIGHT` (Fix ở mức 1280x720) so với thẻ `<canvas>`.
-- **Cấu hình Container:** Container `icare_deepstream` cần cấp `shm_size: 2gb` để NvBufSurface của Jetson không bị crash lúc chia sẻ memory. GPU chỉ có 1 trên Jetson.
-
----
-
-## 12. 🧪 Kết quả thử nghiệm & Quan sát
-- **Kinh nghiệm NVTracker:** Dùng nvtracker giúp giảm 90% load cho AI Consumer vì chỉ push event vào queue ở Frame đầu tiên phát hiện track mới, và update lại sau MỖI 10 GIÂY.
-- **Phương án Multi-Point Registration:** Đã thử nghiệm Average 1-vector-per-person nhưng fail mạnh (nhiễu noise do ảnh chất lượng kém). Lưu hẳn 10 vector cho 10 góc ảnh của ông A (Qdrant lưu Point ID + payload `{name: "A"}`) mang lại FR Score cao vượt trội. Threshold tối ưu cho mô hình đang là `0.4`.
-
----
-
-## 13. 🔗 Các file quan trọng nhất
-1. `deepstream/stream_manager_nvinfer.py`: Trái tim thu nhận luồng stream, handle DeepStream C++ binding qua Gstreamer Python (pyds).
-2. `deepstream/redis_consumer_nvinfer.py`: Não bộ xử lý logic nhận diện mặt và check-in db.
-3. `deepstream/dashboard.py` & `deepstream/templates/dashboard.html`: Component giao diện cho End-User theo dõi.
-4. `docker-compose.yml`: Nắm giữ cách các services network/giao tiếp.
-5. `STARTUP_GUIDE.md`: Mọi shell commands cách deploy, run, debug đều ở đây.
-6. `services/vector_service.py`: Giao tiếp với Qdrant DB.
-
-> 📅 Cập nhật lần cuối: 2026-03-26 09:47:01 +0700
+## ⚠️ 6. Những lưu ý QUAN TRỌNG khi Demo
+1. **Camera giả lập (Video File)**: Khuyên dùng giao thức `file:///app/test_faces/demo.mp4` trong `cameras.json` để demo mượt mà 100% không phụ thuộc camera thực.
+2. **Qdrant URL**: Phải luôn được cấu hình qua biến môi trường `QDRANT_URL` hoặc tệp `.env` ở root. Dashboard và CLI Script `register_face.py` đã được tích hợp `load_dotenv` để luôn kết nối đúng địa chỉ Qdrant của bạn.
+3. **Quản lý khuôn mặt trực tiếp**: Mọi hành động thêm mặt mới (ArcFace trích xuất lưu vào Qdrant) hay xóa mặt đều có thể thao tác trực tiếp trên giao diện Dashboard hoặc CLI của container `icare_deepstream`.

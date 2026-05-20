@@ -13,10 +13,11 @@ import sys
 import json
 import time
 import asyncio
-from typing import Optional, Dict, List
+from typing import Optional, Dict, List, Tuple
 from dataclasses import dataclass
 import logging
 import threading
+from collections import Counter
 
 import redis
 import numpy as np
@@ -57,13 +58,24 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 # ============================================
 # Check-in Service
 # ============================================
+@dataclass
+class TrackState:
+    history: List[dict]  # List of {"is_match": bool, "uuid": str, "score": float, "name": str}
+    confirmed: bool = False
+    confirmed_name: str = ""
+    confirmed_score: float = 0.0
+    last_seen: float = 0.0
+
+
+
 class CheckinService:
-    """Handle check-in logic with Redis-based atomic cooldown"""
+    """Handle check-in logic with Redis-based atomic cooldown & Sliding Window"""
     
     def __init__(self, redis_client: redis.Redis):
         self._redis = redis_client
+        self.track_history: Dict[Tuple[int, int], TrackState] = {}
     
-    def _check_cooldown(self, qdrant_uuid: str, meeting_id: int) -> bool:
+    def check_cooldown(self, qdrant_uuid: str, meeting_id: int) -> bool:
         """
         Check cooldown using Redis SETNX for atomic operation.
         Returns True if within cooldown (should skip), False if can proceed.
@@ -75,26 +87,19 @@ class CheckinService:
             return False  # Can proceed
         return True  # Within cooldown, skip
     
-    async def process_recognition(
+    async def search_face(
         self,
-        embedding: List[float],
-        camera_id: int,
-        meeting_id: int,
-        confidence: float
+        embedding: List[float]
     ) -> Optional[dict]:
         """
         Search Qdrant for face matching using pre-computed embedding.
-        Returns dict with name, score, uuid if found.
+        Only returns match info, does not enforce cooldown here.
         """
         from src.modules.consumer.vector_service import search_qdrant, qdrant_client, COLLECTION_NAME
         
         qdrant_uuid, similarity_score = await search_qdrant(embedding, threshold=RECOGNITION_THRESHOLD)
         
         if not qdrant_uuid:
-            return None
-        
-        # Check cooldown
-        if self._check_cooldown(qdrant_uuid, meeting_id):
             return None
         
         # Lookup person name
@@ -116,6 +121,24 @@ class CheckinService:
             "uuid": qdrant_uuid,
             "score": similarity_score
         }
+
+    def cleanup_tracks(self):
+        """Clean up tracks that haven't been seen in the last 60 seconds"""
+        now = time.time()
+        inactive_keys = [
+            k for k, state in self.track_history.items()
+            if now - state.last_seen > 60.0
+        ]
+        for k in inactive_keys:
+            camera_id, track_id = k
+            del self.track_history[k]
+            try:
+                self._redis.hdel("icare:track_names", f"{camera_id}:{track_id}")
+            except Exception:
+                pass
+            logger.debug(f"🧹 Cleaned up inactive track {k} from memory and Redis hash")
+
+
 
 
 # ============================================
@@ -208,30 +231,110 @@ async def main():
                 if is_new_track:
                     logger.debug(f"[NEW] Track {track_id} from camera {camera_id}")
                 
-                # Qdrant search
-                result = await checkin_service.process_recognition(
-                    embedding, camera_id, meeting_id, confidence
-                )
+                # 1. Search Qdrant
+                search_result = await checkin_service.search_face(embedding)
                 
-                if result:
+                # 2. Cập nhật Sliding Window của track
+                track_key = (camera_id, track_id)
+                now_ts = time.time()
+                
+                if track_key not in checkin_service.track_history:
+                    checkin_service.track_history[track_key] = TrackState(history=[], last_seen=now_ts)
+                
+                track_state = checkin_service.track_history[track_key]
+                track_state.last_seen = now_ts
+                
+                if search_result:
+                    frame_match = {
+                        "is_match": True,
+                        "uuid": search_result["uuid"],
+                        "score": search_result["score"],
+                        "name": search_result["name"]
+                    }
+                else:
+                    frame_match = {
+                        "is_match": False,
+                        "uuid": None,
+                        "score": 0.0,
+                        "name": "Unknown"
+                    }
+                
+                track_state.history.append(frame_match)
+                if len(track_state.history) > 5:
+                    track_state.history.pop(0)
+                
+                # 3. Phân tích Sliding Window để kiểm tra CONFIRMED
+                det_name = "Unknown"
+                det_score = 0.0
+                
+                if track_state.confirmed:
+                    det_name = track_state.confirmed_name
+                    det_score = track_state.confirmed_score
+                    # Cập nhật điểm số cao nhất nếu frame hiện tại tiếp tục khớp với người đã confirm
+                    if search_result and search_result["name"] == track_state.confirmed_name:
+                        if search_result["score"] > track_state.confirmed_score:
+                            track_state.confirmed_score = search_result["score"]
+                            det_score = search_result["score"]
+                else:
+                    # Đếm số lần khớp của từng uuid trong window
+                    matches = [f for f in track_state.history if f["is_match"]]
+                    if len(matches) >= 3:
+                        uuid_counts = Counter([f["uuid"] for f in matches])
+                        top_uuid, top_count = uuid_counts.most_common(1)[0]
+                        
+                        if top_count >= 3:
+                            # Tính avg_score cho các frame khớp với top_uuid này
+                            matched_scores = [f["score"] for f in matches if f["uuid"] == top_uuid]
+                            avg_score = sum(matched_scores) / len(matched_scores)
+                            
+                            top_name = [f["name"] for f in matches if f["uuid"] == top_uuid][0]
+                            track_state.confirmed = True
+                            track_state.confirmed_name = top_name
+                            track_state.confirmed_score = avg_score
+                            det_name = top_name
+                            det_score = avg_score
+
+                            
+                            stats.increment('recognized')
+                            logger.info(
+                                f"🔥 [CONFIRMED] {top_name} (avg_score={avg_score:.2f}, "
+                                f"matches={top_count}/5) cam={camera_id} track={track_id}"
+                            )
+                            
+                            # Check cooldown chấm công
+                            if not checkin_service.check_cooldown(top_uuid, meeting_id):
+                                # Gửi sự kiện điểm danh về Redis Stream attendance:events
+                                try:
+                                    event_payload = {
+                                        "delegate_id": top_uuid,
+                                        "camera_id": str(camera_id),
+                                        "score": f"{avg_score:.4f}",
+                                        "timestamp": str(int(now_ts))
+                                    }
+                                    r.xadd("attendance:events", event_payload)
+                                    logger.info(f"📡 [XADD] Event sent to attendance:events for {top_name}")
+                                except Exception as e:
+                                    logger.error(f"Failed to push to Redis stream: {e}")
+                            else:
+                                logger.info(f"⏳ [COOLDOWN] {top_name} is in cooldown, skipping attendance event")
+                
+                # Nếu track chưa được confirm nhưng frame hiện tại match thành công,
+                # ta vẫn lấy tên match hiện tại để hiển thị tạm thời trên OSD (giống như chế độ real-time)
+                if not track_state.confirmed and search_result:
+                    det_name = search_result["name"]
+                    det_score = search_result["score"]
                     stats.increment('recognized')
-                    logger.info(
-                        f"✅ RECOGNIZED: {result['name']} "
-                        f"(score={result['score']:.2f}) "
-                        f"cam={camera_id} track={track_id}"
-                    )
-                    det_name = result['name']
-                    
-                    # Publish name to Redis hash for OSD overlay
+                elif not search_result and not track_state.confirmed:
+                    stats.increment('unknown')
+                
+                # Publish name to Redis hash for OSD overlay
+                if det_name != "Unknown":
                     try:
-                        track_key = f"{camera_id}:{track_id}"
-                        r.hset("icare:track_names", track_key, det_name)
+                        osd_key = f"{camera_id}:{track_id}"
+                        r.hset("icare:track_names", osd_key, det_name)
                         r.expire("icare:track_names", 120)  # Auto-cleanup after 2 min
                     except Exception:
                         pass
-                else:
-                    stats.increment('unknown')
-                    det_name = "Unknown"
                 
                 # Publish detection to dashboard
                 try:
@@ -255,7 +358,7 @@ async def main():
                         "detections": [{
                             "track_id": track_id,
                             "name": det_name,
-                            "score": result['score'] if result else 0.0,
+                            "score": det_score if det_score > 0 else (search_result['score'] if search_result else 0.0),
                             "bbox": bbox_dict
                         }]
                     })
@@ -269,10 +372,11 @@ async def main():
                 logger.error(f"Error: {e}")
                 stats.increment('errors')
             
-            # Stats every 30s
+            # Stats and Cleanup every 30s
             now = time.time()
             if now - last_stats > 30:
                 logger.info(f"[STATS] {stats.summary()} | Queue={r.llen(REDIS_QUEUE_KEY)}")
+                checkin_service.cleanup_tracks()
                 last_stats = now
             
 

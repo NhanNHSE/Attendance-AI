@@ -1,69 +1,40 @@
-# iCare AI Edge - Startup Guide
+# iCare AI Edge - Hướng dẫn Khởi chạy & Demo Standalone
 
-## Environment: Jetson AGX Xavier (JetPack 5.1.3)
+Tài liệu này hướng dẫn cách cài đặt, cấu hình và khởi chạy toàn bộ hệ thống iCare AI Edge ở chế độ **Standalone (Chạy Độc Lập)** trực tiếp trên thiết bị **NVIDIA Jetson** kết hợp với **Qdrant DB** nội bộ. Hệ thống đã loại bỏ hoàn toàn sự phụ thuộc vào Backend cũ (cổng `8000`) và Frontend React bên ngoài.
 
 ---
 
-## Step 0: Initial System Setup (Fresh Device)
+## 🏗️ Kiến trúc Standalone
+Cấu trúc hệ thống chạy trên Jetson bao gồm 3 cấu phần chính được đóng gói trong **01 Container duy nhất** mang tên `icare_deepstream`:
+1. **DeepStream Engine**: Decode luồng video (hoặc file video cục bộ), chạy mô hình phát hiện khuôn mặt YOLOv11n-face (TensorRT), tracking (NvDCF tracker) và trích xuất embedding trực tiếp bằng sgie (ArcFace `w600k_r50`).
+2. **AI Consumer**: Nhận embedding từ Redis queue, truy vấn Qdrant DB để tìm kiếm danh tính (logic sliding window khớp 3/5 frame liên tiếp, bỏ qua ngưỡng avg_score >= 0.50) và đẩy kết quả điểm danh về Redis Stream.
+3. **Web Dashboard**: Giao diện quản lý Flask hiển thị luồng video OSD real-time, danh sách điểm danh và bảng điều khiển quản lý khuôn mặt (đăng ký mặt mới bằng ArcFace SDK, xem danh sách và xóa khuôn mặt trực tiếp từ Qdrant).
 
-### 1. Maximize Performance
+---
+
+## ⚙️ Bước 1: Chuẩn bị Môi trường & Build Engine (Một lần duy nhất)
+
+### 1. Tối ưu hóa hiệu năng Jetson
+Để hệ thống đạt FPS cao nhất và xử lý mượt mà:
 ```bash
 sudo nvpmodel -m 0
 sudo jetson_clocks
 ```
 
-### 2. Install Docker Compose
-```bash
-sudo apt-get update
-sudo apt-get install -y libffi-dev python3-pip curl
-
-sudo curl -L "https://github.com/docker/compose/releases/download/v2.24.1/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
-sudo chmod +x /usr/local/bin/docker-compose
-
-sudo usermod -aG docker $USER
-newgrp docker
+### 2. Sửa đổi cấu hình File `.env`
+Đảm bảo file `.env` ở thư mục root có cấu hình chính xác địa chỉ Qdrant DB nội bộ:
+```env
+QDRANT_URL=http://192.168.1.40:6333
+QDRANT_API_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJhY2Nlc3MiOiJtIn0.2O2uo3bJdcDOPfuhydrBw2Tt04hC-j4XCYD13GE4FW0
+REDIS_HOST=redis
+REDIS_PORT=6379
+RECOGNITION_THRESHOLD=0.4
+CHECKIN_COOLDOWN=60.0
 ```
 
-### 3. Verify Nvidia Runtime
+### 3. Build YOLO & ArcFace TensorRT Engines (Nếu chưa thực hiện)
 ```bash
-sudo systemctl restart docker
-docker run --rm --runtime nvidia --network host nvcr.io/nvidia/l4t-base:r35.4.1 nvcc --version
-```
-
----
-
-## Step 1: Clone Code
-
-```bash
-ssh user@<jetson_ip>
-cd /path/to/icare_ai_edge
-git pull origin dev_ds_3
-```
-
----
-
-## Step 2: Build DeepStream-Yolo Parser (one-time)
-
-```bash
-cd ~
-git clone https://github.com/marcoslucianops/DeepStream-Yolo.git
-cd DeepStream-Yolo
-export CUDA_VER=11.4
-make -C nvdsinfer_custom_impl_Yolo
-
-mkdir -p /path/to/icare_ai_edge/src/modules/deepstream/configs/nvdsinfer_custom_impl_Yolo
-cp nvdsinfer_custom_impl_Yolo/libnvdsinfer_custom_impl_Yolo.so \
-   /path/to/icare_ai_edge/src/modules/deepstream/configs/nvdsinfer_custom_impl_Yolo/
-```
-
----
-
-## Step 3: Build TensorRT Engines (one-time)
-
-```bash
-cd /path/to/icare_ai_edge
-
-# YOLOv11n-face Detection (batch-size phải >= số camera)
+# YOLOv11n-face Detection Engine
 /usr/src/tensorrt/bin/trtexec \
   --onnx=models/onnx/yolov11n-face/yolov11n-face.onnx \
   --saveEngine=models/onnx/yolov11n-face/yolov11n-face.onnx_b4_gpu0_fp16.engine \
@@ -72,14 +43,12 @@ cd /path/to/icare_ai_edge
   --optShapes=images:4x3x640x640 \
   --maxShapes=images:8x3x640x640
 
-# w600k_r50 Recognition
-# Step 3a: Nhúng L2 normalization vào ONNX (chỉ cần chạy 1 lần)
+# ArcFace w600k_r50 L2 Norm Engine
 pip install onnx onnx-graphsurgeon
 python3 scripts/onnx_add_norm.py \
   --input models/onnx/w600k_r50/w600k_r50.onnx \
   --output models/onnx/w600k_r50/w600k_r50_norm.onnx
 
-# Step 3b: Build TRT engine từ ONNX đã có L2 norm
 /usr/src/tensorrt/bin/trtexec \
   --onnx=models/onnx/w600k_r50/w600k_r50_norm.onnx \
   --saveEngine=models/trt-engines/w600k_r50/w600k_r50.engine \
@@ -87,261 +56,102 @@ python3 scripts/onnx_add_norm.py \
   --minShapes=input.1:1x3x112x112 \
   --optShapes=input.1:4x3x112x112 \
   --maxShapes=input.1:8x3x112x112
-
-```
-
-> ⚠️ Khi thêm camera vượt batch-size, cần build lại engine với batch-size mới.
-
----
-
-## Step 4: Build & Start Docker
-
-```bash
-cd /path/to/icare_ai_edge
-
-docker-compose build
-docker-compose up -d
-docker ps
-```
-
-**Containers sau khi start:**
-| Container | Vai trò | Port |
-|-----------|---------|------|
-| `icare_redis` | Redis message queue + pubsub | 6379 |
-| `icare_deepstream` | Pipeline + Consumer + Dashboard | 8554 (RTSP), 8888 (Web) |
-| `icare_ai_consumer` | Register face + các tác vụ khác | - |
-
-> Qdrant Vector DB chạy ngoài Docker tại `http://192.168.1.40:6333`
-
----
-
-## Step 5: Đăng ký khuôn mặt
-
-Chuẩn bị thư mục ảnh — mỗi folder con = 1 người:
-```
-test_faces/
-├── NhanNH/
-│   ├── img1.jpg
-│   └── img2.jpg
-├── Son/
-│   └── img1.jpg
-└── DatPQ/
-    └── img1.jpg
-```
-
-```bash
-# Đăng ký tất cả (mỗi người = 1 vector trung bình)
-docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --all /app/test_faces
-
-# Đăng ký 1 người
-docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --person /app/test_faces/NhanNH
-
-# Xem danh sách đã đăng ký
-docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --list
-
-# Kiểm tra 1 người
-docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --check /app/test_faces/NhanNH
-
-# Kiểm tra tất cả
-docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --check /app/test_faces
-
-# Xoá collection và đăng ký lại
-docker exec icare_ai_consumer python3 -c "
-from qdrant_client import QdrantClient
-c = QdrantClient(url='http://192.168.1.40:6333')
-c.delete_collection('face-2')
-print('Deleted face-2')
-"
-
-```
-
-### Kiểm tra chất lượng ảnh (cosine similarity)
-
-Trước khi đăng ký, nên kiểm tra cosine similarity giữa các ảnh của cùng 1 người:
-
-```bash
-# Kiểm tra 1 người
-docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --check /app/test_faces/NhanNH
-
-# Kiểm tra tất cả
-docker exec -it icare_ai_consumer python3 src/scripts/register_face.py --check /app/test_faces
-```
-
-Output mẫu:
-```
-  👤 NhanNH: checking 3 images...
-
-  Pairwise Cosine Similarity:
-                                 img1.jpg     img2.jpg     img3.jpg
-                      img1.jpg      ---        0.812        0.756
-                      img2.jpg     0.812        ---         0.834
-                      img3.jpg     0.756       0.834         ---
-
-  📊 Summary:
-     Average similarity: 0.801
-     Min: 0.756 | Max: 0.834
-  ✅ Good — averaging will work well
-```
-
-| Score | Đánh giá |
-|-------|---------|
-| ≥ 0.6 | ✅ Tốt — trung bình vector đáng tin cậy |
-| 0.4–0.6 | ⚠️ Cần thêm ảnh hoặc ảnh rõ hơn |
-| < 0.4 | ❌ Ảnh quá khác nhau, loại bỏ ảnh outlier |
-
----
-
-## Step 6: Chạy Pipeline (3 terminals trong icare_deepstream)
-
-### Terminal 1: DeepStream Pipeline
-```bash
-docker exec -it icare_deepstream python3 src/modules/deepstream/main.py
-```
-
-Đợi thấy log:
-```
-[OK] sgie (w600k_r50) added for face recognition
-[OK] Pipeline built with RTSP output: rtsp://localhost:8554/ds-output
-[PIPELINE] ✓ State changed to PLAYING
-```
-
-### Terminal 2: Consumer (sau khi pipeline đã PLAYING)
-```bash
-docker exec -it icare_deepstream python3 src/modules/consumer/redis_consumer.py
-```
-
-Đợi thấy log:
-```
-[OK] Redis connected
-[AI] Consuming pre-computed embeddings...
-```
-
-### Terminal 3: Dashboard (sau khi pipeline đã PLAYING)
-```bash
-docker exec -it icare_deepstream python3 src/modules/web_dashboard/app.py \
-  --rtsp rtsp://localhost:8554/ds-output
-```
-
-> ⚠️ **Thứ tự quan trọng:** Pipeline → Consumer → Dashboard
-> ⚠️ **All 3 chạy trong `icare_deepstream`** — RTSP dùng `localhost` vì cùng container.
-
----
-
-## Step 7: Xem kết quả
-
-### Web Dashboard (khuyên dùng)
-Mở browser: `http://192.168.1.43:8888`
-- Bên trái: Video 2×2 grid với bbox + tracking IDs (từ DeepStream OSD)
-- Bên phải: Danh sách điểm danh real-time
-
-### VLC (backup)
-VLC → Media → Network Stream:
-```
-rtsp://192.168.1.43:8554/ds-output
 ```
 
 ---
 
-## Quản lý Camera
+## 📽️ Bước 2: Cấu hình Camera Demo (RTSP hoặc File Video Cục Bộ)
 
-### Thêm/sửa/xoá camera
-1. Sửa file `src/configs/cameras.json`:
+Để demo mượt mà và ổn định 100% không phụ thuộc vào chất lượng mạng nội bộ hoặc IP Camera, bạn nên sử dụng **chế độ giả lập camera bằng tệp video cục bộ**.
+
+1. Chuẩn bị 1 tệp video test định dạng `.mp4` (ví dụ: `demo.mp4`) chứa khuôn mặt rõ nét của các nhân sự cần điểm danh.
+2. Đặt file đó vào thư mục `test_faces/demo.mp4`.
+3. Mở file [src/configs/cameras.json](file:///D:/Project/icare/icare_ai_edge/src/configs/cameras.json) và cấu hình nguồn camera sử dụng giao thức `file://` như sau:
+
 ```json
 {
     "cameras": [
         {
             "id": 1,
-            "name": "Camera 1",
-            "rtsp_url": "rtsp://admin:admin@192.168.1.15:554/unicaststream/1",
+            "name": "Camera Demo Local",
+            "rtsp_url": "file:///app/test_faces/demo.mp4",
             "meeting_id": 1,
             "is_active": true
         }
     ]
 }
 ```
-
-2. Cập nhật `batch-size` trong `src/modules/deepstream/configs/config_infer_primary_yolov11.txt` (phải >= số camera active).
-
-3. Nếu batch-size vượt engine hiện tại → build lại TensorRT engine (Step 3).
-
-4. Restart pipeline (Ctrl+C → chạy lại).
-
-> 💡 Không cần rebuild container. Code được mount volume nên chỉ cần `git pull` + restart.
+*Lưu ý: Bạn cũng có thể dùng link RTSP camera IP thực tế nếu đường truyền ổn định.*
 
 ---
 
-## Monitoring
+## 🚀 Bước 3: Khởi động Toàn bộ Hệ thống qua Docker Compose
 
-### Queue Status
+Nhờ **Unified Entrypoint**, bạn chỉ cần gõ duy nhất một lệnh để khởi động toàn bộ hệ thống. Toàn bộ DeepStream, AI Consumer và Web Dashboard sẽ tự động liên kết và chạy song song:
+
 ```bash
-docker exec icare_redis redis-cli LLEN icare:frames
-docker exec icare_redis redis-cli KEYS "cooldown:*" | wc -l
+# Khởi động dịch vụ trong background
+docker-compose up -d --build
+
+# Theo dõi log hoạt động của hệ thống
+docker logs icare_deepstream -f
 ```
 
-### Logs
-```bash
-docker logs icare_deepstream -f     # DeepStream
-docker logs icare_ai_consumer -f    # AI Consumer
-docker-compose logs -f              # All
-```
-
-### Performance Metrics (trong DeepStream logs)
-- `new=X` — Track mới xuất hiện
-- `updated=X` — Track cập nhật (sau mỗi 10s)
-- `skipped=X` — Track đã cached, bỏ qua
-- `active_tracks=X` — Tổng track đang active
+Hệ thống sẽ khởi chạy theo thứ tự:
+1. `icare_redis` khởi động và sẵn sàng nhận message.
+2. `icare_deepstream` khởi động và kết nối đến Redis.
+3. Chạy DeepStream Pipeline để decode luồng camera -> chạy AI nhận diện khuôn mặt -> ghi nhận tên vào OSD screen.
+4. Chạy AI Consumer trong background để liên tục truy vấn Qdrant DB và thực hiện logic điểm danh 3/5.
+5. Chạy Web Dashboard trên cổng `8888`.
 
 ---
 
-## Environment Variables
+## 👤 Bước 4: Đăng ký Khuôn mặt Nhân sự vào Qdrant
 
-| Variable | Container | Default | Mô tả |
-|----------|-----------|---------|-------|
-| `REDIS_HOST` | cả hai | `redis` | Redis server |
-| `STREAM_WIDTH` | deepstream | `1280` | Chiều rộng muxer |
-| `STREAM_HEIGHT` | deepstream | `720` | Chiều cao muxer |
-| `NUM_PUBLISHERS` | deepstream | `2` | Số thread publish Redis |
-| `RECOGNITION_THRESHOLD` | ai-consumer | `0.4` | Ngưỡng similarity Qdrant |
-| `CHECKIN_COOLDOWN` | ai-consumer | `60.0` | Giây giữa các lần check-in |
-| `INFERENCE_BACKEND` | ai-consumer | `trt` | Backend: `onnx` hoặc `trt` |
-| `QDRANT_URL` | ai-consumer | `http://192.168.1.40:6333` | URL Qdrant server |
+Chuẩn bị thư mục chứa hình ảnh nhân sự tại `test_faces/` (mỗi folder con là tên của một người, chứa các ảnh chân dung rõ mặt góc chính diện/góc nghiêng để tăng độ chính xác):
+```
+test_faces/
+├── NhanNH/
+│   ├── image1.jpg
+│   └── image2.jpg
+├── DatPQ/
+│   └── selfie.jpg
+```
 
----
-
-## Stop Services
+Thực hiện đăng ký trực tiếp bằng cách thực thi CLI bên trong container `icare_deepstream` (thông tin vector trung bình 512-dims sẽ được đẩy thẳng vào Qdrant):
 
 ```bash
-# Ctrl+C trên các terminal đang chạy pipeline/consumer/dashboard
-# Sau đó:
-docker-compose down
+# 1. Đăng ký TẤT CẢ các nhân sự có trong thư mục test_faces
+docker exec -it icare_deepstream python3 src/scripts/register_face.py --all /app/test_faces
+
+# 2. Đăng ký lẻ 1 người cụ thể
+docker exec -it icare_deepstream python3 src/scripts/register_face.py --person /app/test_faces/NhanNH
+
+# 3. Xem danh sách toàn bộ khuôn mặt đã đăng ký thành công trên Qdrant
+docker exec -it icare_deepstream python3 src/scripts/register_face.py --list
+
+# 4. Kiểm tra chất lượng ảnh và độ tương đồng giữa các ảnh đăng ký (Cosine Similarity)
+docker exec -it icare_deepstream python3 src/scripts/register_face.py --check /app/test_faces/NhanNH
+
+# 5. Xóa một khuôn mặt khỏi Qdrant theo ID (UUID lấy từ lệnh --list)
+docker exec -it icare_deepstream python3 src/scripts/register_face.py --delete <FACE_UUID>
 ```
 
 ---
 
-## Troubleshooting
+## 🖥️ Bước 5: Truy cập Web Dashboard & Thực hiện Demo
 
-### Pipeline crash / NvBufSurface Error
-```bash
-# Tăng shared memory
-# Sửa docker-compose.yml: shm_size: '4gb'
-docker-compose down && docker-compose up -d
+Mở trình duyệt Web trên máy tính của bạn và truy cập:
+```
+http://<jetson_ip>:8888
 ```
 
-### Queue quá tải
-```bash
-docker exec icare_redis redis-cli DEL icare:frames
-docker exec icare_redis redis-cli KEYS "cooldown:*" | xargs docker exec -i icare_redis redis-cli DEL
-```
-
-### Dashboard không kết nối RTSP
-- Đảm bảo pipeline đã PLAYING trước khi start Dashboard
-- Thử kill rồi chạy lại: `docker exec icare_ai_consumer pkill -f dashboard.py`
-- Thử đổi RTSP URL: `--rtsp rtsp://deepstream:8554/ds-output`
-
-### nvtracker warnings
-Các log `Unknown param found` từ nvtracker là warning bình thường, không ảnh hưởng hoạt động.
-
-### Debug mode
-```bash
-docker exec -it icare_deepstream bash -c "DEBUG_MODE=true python3 src/modules/deepstream/main.py"
-```
+Giao diện Web Dashboard Standalone hỗ trợ đầy đủ các tính năng:
+1. **Real-time Video Feed (Bên Trái)**: Hiển thị luồng camera thời gian thực được vẽ bounding box và tracking ID trực tiếp bằng GPU DeepStream.
+2. **Real-time Attendance List (Bên Phải)**: Bảng thống kê danh sách điểm danh được cập nhật ngay lập tức (không cần load lại trang) qua Redis Pub/Sub:
+   * Hiển thị Tên nhân sự, Camera ghi nhận, Thời gian xuất hiện đầu tiên, và Độ chính xác cao nhất (FR Score).
+   * **Logic Sliding Window 3/5**: Hệ thống sẽ chỉ ghi nhận điểm danh chính thức và gửi sự kiện khi nhân sự đó khớp danh tính ít nhất **3 trong 5 frame liên tiếp** của cùng một track ID để triệt tiêu nhiễu và sai số góc nghiêng. Bỏ hoàn toàn ngưỡng `avg_score >= 0.50` cũ do độ chính xác ArcFace thực tế dao động từ 0.40 đến 0.45.
+3. **Quản lý Khuôn mặt Trực quan (Tab Face Management)**:
+   * Cho phép xem danh sách nhân sự đã đăng ký trên Qdrant DB.
+   * Nhấn nút **Delete** để xóa người đó khỏi Qdrant.
+   * Thêm người mới bằng cách nhập **Tên** và tải ảnh lên. Hệ thống sẽ tự động chạy SDK nhận diện ArcFace ngay trên Jetson, trích xuất embedding và đẩy thẳng vào Qdrant `face-2` collection.

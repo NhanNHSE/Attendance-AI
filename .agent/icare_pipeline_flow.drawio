@@ -1,0 +1,220 @@
+<mxfile host="app.diagrams.net">
+  <diagram id="flow" name="iCare Attendance Flow">
+    <mxGraphModel dx="1200" dy="1400" grid="1" guides="1" connect="1" arrows="1" page="1" pageScale="1" pageWidth="1400" pageHeight="1900">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+
+        <mxCell id="t" value="iCare AI — Luồng Chấm công Văn phòng" style="text;fontSize=20;fontStyle=1;fillColor=none;strokeColor=none;fontColor=#2D3436;align=center;" vertex="1" parent="1">
+          <mxGeometry x="300" y="10" width="500" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell id="t2" value="Giờ hành chính 8h-17h | &lt; 50 NV | Check-in + Check-out | Liên quan lương" style="text;fontSize=11;fillColor=none;strokeColor=none;fontColor=#636E72;align=center;" vertex="1" parent="1">
+          <mxGeometry x="300" y="35" width="500" height="20" as="geometry"/>
+        </mxCell>
+
+        <!-- ===== ROW 1: DEEPSTREAM ===== -->
+        <mxCell id="bg1" value="" style="rounded=1;fillColor=#DFE6E9;strokeColor=#B2BEC3;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="70" width="1020" height="100" as="geometry"/>
+        </mxCell>
+        <mxCell id="s1" value="① DeepStream Pipeline (GPU — Jetson)" style="text;fontSize=12;fontStyle=1;fillColor=none;strokeColor=none;fontColor=#2D3436;" vertex="1" parent="1">
+          <mxGeometry x="60" y="75" width="300" height="20" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="cam" value="4 Camera&#xa;RTSP" style="rounded=1;fillColor=#74B9FF;fontColor=#2D3436;strokeColor=#0984E3;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="60" y="105" width="80" height="45" as="geometry"/>
+        </mxCell>
+        <mxCell id="mux" value="nvstreammux&#xa;Gộp batch" style="rounded=1;fillColor=#0984E3;fontColor=#FFF;strokeColor=#0984E3;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="170" y="105" width="95" height="45" as="geometry"/>
+        </mxCell>
+        <mxCell id="yolo" value="YOLO&#xa;Face Detect&#xa;→ bbox" style="rounded=1;fillColor=#D63031;fontColor=#FFF;strokeColor=#D63031;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="295" y="100" width="90" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="trk" value="nvtracker&#xa;NvDCF&#xa;→ track_id" style="rounded=1;fillColor=#E17055;fontColor=#FFF;strokeColor=#E17055;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="415" y="100" width="90" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="prb" value="Probe&#xa;Crop face → JPEG&#xa;1 lần/track/giây" style="rounded=1;fillColor=#6C5CE7;fontColor=#FFF;strokeColor=#6C5CE7;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="535" y="100" width="130" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="osd" value="OSD + RTSP&#xa;:8554" style="rounded=1;fillColor=#636E72;fontColor=#FFF;strokeColor=#636E72;fontSize=9;" vertex="1" parent="1">
+          <mxGeometry x="950" y="110" width="90" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="f1" value="đã DONE → skip&#xa;face &lt; 48px → skip" style="text;fontSize=9;fillColor=none;strokeColor=none;fontColor=#636E72;align=left;" vertex="1" parent="1">
+          <mxGeometry x="680" y="105" width="120" height="30" as="geometry"/>
+        </mxCell>
+
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;" edge="1" source="cam" target="mux" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;" edge="1" source="mux" target="yolo" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;" edge="1" source="yolo" target="trk" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;" edge="1" source="trk" target="prb" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- ===== ROW 2: REDIS QUEUE ===== -->
+        <mxCell id="rq" value="Redis Queue&#xa;icare:frames" style="shape=cylinder3;size=8;fillColor=#FDCB6E;fontColor=#2D3436;strokeColor=#F39C12;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="560" y="200" width="120" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell value="LPUSH" style="strokeColor=#6C5CE7;strokeWidth=2;fontSize=9;fontColor=#6C5CE7;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="prb" target="rq" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- ===== ROW 3: AI CONSUMER ===== -->
+        <mxCell id="bg3" value="" style="rounded=1;fillColor=#DFE6E9;strokeColor=#B2BEC3;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="290" width="1020" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="s3" value="② AI Consumer — Nhận diện khuôn mặt" style="text;fontSize=12;fontStyle=1;fillColor=none;strokeColor=none;fontColor=#2D3436;" vertex="1" parent="1">
+          <mxGeometry x="60" y="295" width="350" height="20" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="dec" value="Decode&#xa;JPEG" style="rounded=1;fillColor=#0984E3;fontColor=#FFF;strokeColor=#0984E3;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="60" y="330" width="70" height="45" as="geometry"/>
+        </mxCell>
+        <mxCell id="scr" value="SCRFD&#xa;5 landmarks" style="rounded=1;fillColor=#6C5CE7;fontColor=#FFF;strokeColor=#6C5CE7;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="165" y="330" width="90" height="45" as="geometry"/>
+        </mxCell>
+        <mxCell id="aln" value="Align&#xa;warpAffine&#xa;→ 112×112" style="rounded=1;fillColor=#D63031;fontColor=#FFF;strokeColor=#D63031;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="290" y="325" width="95" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="arc" value="ArcFace&#xa;w600k_r50&#xa;→ 512-dim" style="rounded=1;fillColor=#6C5CE7;fontColor=#FFF;strokeColor=#6C5CE7;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="420" y="325" width="95" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="qdr" value="Qdrant Search&#xa;cosine ≥ 0.45" style="rounded=1;fillColor=#00B894;fontColor=#FFF;strokeColor=#00B894;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="550" y="330" width="110" height="45" as="geometry"/>
+        </mxCell>
+        <mxCell id="trs" value="Track State&#xa;3 lần match&#xa;→ CONFIRMED" style="rounded=1;fillColor=#E17055;fontColor=#FFF;strokeColor=#E17055;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="695" y="325" width="115" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="sk0" value="Không landmark → SKIP" style="text;fontSize=8;fillColor=none;strokeColor=none;fontColor=#636E72;" vertex="1" parent="1">
+          <mxGeometry x="165" y="380" width="120" height="15" as="geometry"/>
+        </mxCell>
+        <mxCell id="nomatch" value="Không match → Bỏ qua" style="text;fontSize=8;fillColor=none;strokeColor=none;fontColor=#636E72;" vertex="1" parent="1">
+          <mxGeometry x="550" y="380" width="120" height="15" as="geometry"/>
+        </mxCell>
+
+        <mxCell value="BRPOP" style="strokeColor=#F39C12;strokeWidth=2;fontSize=9;fontColor=#F39C12;exitX=0;exitY=1;entryX=0.5;entryY=0;" edge="1" source="rq" target="dec" parent="1">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="95" y="275"/></Array></mxGeometry>
+        </mxCell>
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;" edge="1" source="dec" target="scr" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;" edge="1" source="scr" target="aln" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;" edge="1" source="aln" target="arc" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;" edge="1" source="arc" target="qdr" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;" edge="1" source="qdr" target="trs" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- Qdrant DB -->
+        <mxCell id="qdb" value="Qdrant DB&#xa;&lt; 50 người" style="shape=cylinder3;size=8;fillColor=#00B894;fontColor=#FFF;strokeColor=#00B894;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="860" y="320" width="100" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell style="strokeColor=#00B894;dashed=1;" edge="1" source="qdr" target="qdb" parent="1">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="605" y="310"/><mxPoint x="910" y="310"/></Array></mxGeometry>
+        </mxCell>
+
+        <!-- ===== ROW 4: ATTENDANCE LOGIC ===== -->
+        <mxCell id="bg4" value="" style="rounded=1;fillColor=#FFEAA7;strokeColor=#FDCB6E;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="430" width="1020" height="480" as="geometry"/>
+        </mxCell>
+        <mxCell id="s4" value="③ Logic Chấm công" style="text;fontSize=12;fontStyle=1;fillColor=none;strokeColor=none;fontColor=#2D3436;" vertex="1" parent="1">
+          <mxGeometry x="60" y="435" width="300" height="20" as="geometry"/>
+        </mxCell>
+
+        <!-- Entry -->
+        <mxCell id="entry" value="Người được&#xa;XÁC NHẬN&#xa;(CONFIRMED)" style="rounded=1;fillColor=#E17055;fontColor=#FFF;strokeColor=#E17055;fontSize=11;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="440" y="465" width="130" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell style="strokeColor=#E17055;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="trs" target="entry" parent="1">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="752" y="410"/><mxPoint x="505" y="410"/></Array></mxGeometry>
+        </mxCell>
+
+        <!-- Decision: avg_score -->
+        <mxCell id="q_score" value="avg_score&#xa;≥ 0.50?" style="rhombus;fillColor=#FDCB6E;fontColor=#2D3436;strokeColor=#F39C12;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="445" y="545" width="120" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell style="strokeColor=#2D3436;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="entry" target="q_score" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="unknown" value="UNKNOWN&#xa;(score thấp)" style="rounded=1;fillColor=#B2BEC3;fontColor=#2D3436;strokeColor=#636E72;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="610" y="555" width="100" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell value="NO ✗" style="strokeColor=#D63031;strokeWidth=2;fontSize=10;fontStyle=1;fontColor=#D63031;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" source="q_score" target="unknown" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- Decision: Khung giờ -->
+        <mxCell id="q_time" value="Khung giờ&#xa;hiện tại?" style="rhombus;fillColor=#FDCB6E;fontColor=#2D3436;strokeColor=#F39C12;fontSize=11;" vertex="1" parent="1">
+          <mxGeometry x="445" y="650" width="120" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell value="YES ✓" style="strokeColor=#00B894;strokeWidth=2;fontSize=10;fontStyle=1;fontColor=#00B894;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="q_score" target="q_time" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- ===== LEFT: CHECK-IN (06:00-12:00) ===== -->
+        <mxCell id="q_ci" value="Chưa check-in&#xa;hôm nay?" style="rhombus;fillColor=#FDCB6E;fontColor=#2D3436;strokeColor=#F39C12;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="130" y="720" width="120" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell value="06:00 – 12:00" style="strokeColor=#0984E3;strokeWidth=2;fontSize=10;fontStyle=1;fontColor=#0984E3;exitX=0;exitY=0.5;entryX=1;entryY=0.5;" edge="1" source="q_time" target="q_ci" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="ci_skip" value="SKIP ⏭️" style="rounded=1;fillColor=#B2BEC3;fontColor=#2D3436;strokeColor=#636E72;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="130" y="640" width="80" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell value="NO ✗" style="strokeColor=#D63031;strokeWidth=2;fontSize=10;fontStyle=1;fontColor=#D63031;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" source="q_ci" target="ci_skip" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- Classify check-in time -->
+        <mxCell id="classify" value="Phân loại&#xa;giờ check-in" style="rhombus;fillColor=#FDCB6E;fontColor=#2D3436;strokeColor=#F39C12;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="130" y="820" width="120" height="60" as="geometry"/>
+        </mxCell>
+        <mxCell value="YES ✓" style="strokeColor=#00B894;strokeWidth=2;fontSize=10;fontStyle=1;fontColor=#00B894;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="q_ci" target="classify" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="ci_ok" value="✅ ĐÚNG GIỜ&#xa;≤ 08:15" style="rounded=1;fillColor=#00B894;fontColor=#FFF;strokeColor=#00B894;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="60" y="905" width="100" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="ci_late" value="⚠️ TRỄ&#xa;08:16 – 09:00" style="rounded=1;fillColor=#FDCB6E;fontColor=#2D3436;strokeColor=#F39C12;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="180" y="905" width="100" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell id="ci_vlate" value="🔴 TRỄ NẶNG&#xa;09:01+" style="rounded=1;fillColor=#D63031;fontColor=#FFF;strokeColor=#D63031;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="300" y="905" width="100" height="40" as="geometry"/>
+        </mxCell>
+        <mxCell style="strokeColor=#00B894;exitX=0;exitY=1;entryX=0.5;entryY=0;" edge="1" source="classify" target="ci_ok" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#F39C12;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="classify" target="ci_late" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#D63031;exitX=1;exitY=1;entryX=0.5;entryY=0;" edge="1" source="classify" target="ci_vlate" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <!-- ===== RIGHT: CHECK-OUT (12:01-23:59) ===== -->
+        <mxCell id="q_cd" value="Hết cooldown&#xa;30 phút?" style="rhombus;fillColor=#FDCB6E;fontColor=#2D3436;strokeColor=#F39C12;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="740" y="720" width="120" height="70" as="geometry"/>
+        </mxCell>
+        <mxCell value="12:01 – 23:59" style="strokeColor=#6C5CE7;strokeWidth=2;fontSize=10;fontStyle=1;fontColor=#6C5CE7;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" source="q_time" target="q_cd" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="co_skip" value="SKIP ⏭️" style="rounded=1;fillColor=#B2BEC3;fontColor=#2D3436;strokeColor=#636E72;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="900" y="740" width="80" height="30" as="geometry"/>
+        </mxCell>
+        <mxCell value="NO ✗" style="strokeColor=#D63031;strokeWidth=2;fontSize=10;fontStyle=1;fontColor=#D63031;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" edge="1" source="q_cd" target="co_skip" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="co_update" value="✅ CẬP NHẬT&#xa;CHECK-OUT&#xa;(luôn lấy lần cuối)" style="rounded=1;fillColor=#00B894;fontColor=#FFF;strokeColor=#00B894;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="720" y="830" width="160" height="50" as="geometry"/>
+        </mxCell>
+        <mxCell value="YES ✓" style="strokeColor=#00B894;strokeWidth=2;fontSize=10;fontStyle=1;fontColor=#00B894;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="q_cd" target="co_update" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+        <mxCell id="co_note" value="≥ 17:00 → Đủ giờ&#xa;&lt; 17:00 → Về sớm" style="text;fontSize=9;fillColor=none;strokeColor=none;fontColor=#636E72;align=center;" vertex="1" parent="1">
+          <mxGeometry x="720" y="885" width="160" height="25" as="geometry"/>
+        </mxCell>
+
+        <!-- ===== ROW 5: OUTPUT ===== -->
+        <mxCell id="bg5" value="" style="rounded=1;fillColor=#DFE6E9;strokeColor=#B2BEC3;dashed=1;" vertex="1" parent="1">
+          <mxGeometry x="40" y="940" width="1020" height="110" as="geometry"/>
+        </mxCell>
+        <mxCell id="s5" value="④ Lưu trữ &amp; Hiển thị" style="text;fontSize=12;fontStyle=1;fillColor=none;strokeColor=none;fontColor=#2D3436;" vertex="1" parent="1">
+          <mxGeometry x="60" y="945" width="300" height="20" as="geometry"/>
+        </mxCell>
+
+        <mxCell id="rdb" value="Redis Store&#xa;attendance:YYYY-MM-DD&#xa;(lưu 90 ngày)" style="shape=cylinder3;size=8;fillColor=#D63031;fontColor=#FFF;strokeColor=#D63031;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="200" y="975" width="160" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="dash" value="📊 Dashboard&#xa;Admin xác nhận&#xa;Sửa thủ công nếu cần" style="rounded=1;fillColor=#0984E3;fontColor=#FFF;strokeColor=#0984E3;fontSize=10;fontStyle=1;" vertex="1" parent="1">
+          <mxGeometry x="450" y="975" width="150" height="55" as="geometry"/>
+        </mxCell>
+        <mxCell id="cron" value="⏰ 23:55 hàng ngày&#xa;Báo cáo Vắng / Xin phép" style="rounded=1;fillColor=#636E72;fontColor=#FFF;strokeColor=#636E72;fontSize=10;" vertex="1" parent="1">
+          <mxGeometry x="690" y="980" width="170" height="45" as="geometry"/>
+        </mxCell>
+
+        <mxCell style="strokeColor=#D63031;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.2;entryY=0;" edge="1" source="ci_ok" target="rdb" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#D63031;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="ci_late" target="rdb" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#D63031;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.8;entryY=0;" edge="1" source="ci_vlate" target="rdb" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell style="strokeColor=#D63031;strokeWidth=2;exitX=0.5;exitY=1;entryX=0.5;entryY=0;" edge="1" source="co_update" target="rdb" parent="1">
+          <mxGeometry relative="1" as="geometry"><Array as="points"><mxPoint x="800" y="930"/><mxPoint x="280" y="930"/></Array></mxGeometry>
+        </mxCell>
+
+        <mxCell value="Pub/Sub" style="strokeColor=#0984E3;dashed=1;fontSize=9;fontColor=#0984E3;" edge="1" source="rdb" target="dash" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+        <mxCell value="Cron" style="strokeColor=#636E72;dashed=1;fontSize=9;fontColor=#636E72;" edge="1" source="rdb" target="cron" parent="1"><mxGeometry relative="1" as="geometry"/></mxCell>
+
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

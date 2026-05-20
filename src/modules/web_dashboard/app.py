@@ -23,6 +23,10 @@ import threading
 import subprocess
 from datetime import datetime
 from typing import Dict, Optional
+from dotenv import load_dotenv
+
+# Load environment variables from .env
+load_dotenv()
 
 from flask import Flask, Response, render_template, jsonify, request
 from flask_socketio import SocketIO
