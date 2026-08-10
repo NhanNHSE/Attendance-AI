@@ -16,3 +16,15 @@ qdrant_data/*
 
 audio_test_short_1.mp3
 test_speech_injection.py
+
+# Model binaries (large files)
+*.onnx
+*.engine
+*.plan
+*.whl
+*.pth
+*.pt
+*.trt
+
+# Agent files
+.agent/
